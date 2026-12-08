@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -30,8 +30,9 @@ import {
   reorderQrFiles,
   replaceQrFile,
   updateQrContent,
-} from '@/services/api/qr';
-import { getStorageLimits, StorageLimitsResponse, uploadBase64Media } from '@/services/api/upload';
+} from '@/features/qr/services/qrApi';
+import { getStorageLimits, uploadBase64Media } from '@/features/qr/services/uploadApi';
+import type { StorageLimitsResponse } from '@/types/upload';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { router, useLocalSearchParams } from '@/shared/utils/navigation';
@@ -65,6 +66,8 @@ export default function PdfImageSetupScreen() {
 
   const [mode, setMode] = useState<'pdf' | 'gallery'>(params.mode === 'gallery' ? 'gallery' : 'pdf');
   const [loadingInit, setLoadingInit] = useState(Boolean(existingQrId));
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -73,8 +76,8 @@ export default function PdfImageSetupScreen() {
   const [showDownloadBtn, setShowDownloadBtn] = useState(true);
   const [themeColor, setThemeColor] = useState('#111827');
   const [files, setFiles] = useState<QrFileItem[]>([]);
-  const [contentVersion, setContentVersion] = useState(1);
   const [storage, setStorage] = useState<StorageLimitsResponse | null>(null);
+  const [storageError, setStorageError] = useState('');
   const [showPreview, setShowPreview] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
@@ -82,33 +85,41 @@ export default function PdfImageSetupScreen() {
 
   const refreshLimits = () => {
     getStorageLimits()
-      .then((res) => setStorage(res))
-      .catch(() => {});
+      .then((res) => {
+        setStorage(res);
+        setStorageError('');
+      })
+      .catch((err) => setStorageError(extractErrorMessage(err, 'Storage limits could not be loaded.')));
   };
 
   useEffect(() => {
     refreshLimits();
     if (!existingQrId) return;
+    let cancelled = false;
+    setLoadingInit(true);
+    setLoadError('');
     getQrFiles(existingQrId)
       .then((res) => {
+        if (cancelled) return;
+        if (!res.qr) throw new Error('QR details were not returned by the server.');
         if (res.qr) {
           setTitle(res.qr.title || '');
           setDescription(res.qr.description || '');
-          setContentVersion(res.qr.contentVersion || 1);
           setMode(res.qr.contentType === 'gallery' ? 'gallery' : 'pdf');
           if (res.qr.backgroundColor) setThemeColor(res.qr.backgroundColor);
         }
         setFiles(res.files || []);
       })
-      .catch(() => {})
-      .finally(() => setLoadingInit(false));
-  }, [existingQrId]);
-
-  const refreshContentVersion = async () => {
-    if (!existingQrId) return;
-    const latest = await getQrContent(existingQrId);
-    setContentVersion(latest.data.content_version);
-  };
+      .catch((err) => {
+        if (!cancelled) setLoadError(extractErrorMessage(err, 'Could not load these files. Please try again.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInit(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [existingQrId, loadAttempt]);
 
   const handleUploadAsset = async (
     uri: string,
@@ -130,7 +141,6 @@ export default function PdfImageSetupScreen() {
             mimeType: uploaded.mimeType,
             sizeBytes: uploaded.sizeBytes,
           });
-          await refreshContentVersion();
           setFiles((prev) =>
             prev.map((f) =>
               f.id === replaceTarget.id
@@ -147,7 +157,6 @@ export default function PdfImageSetupScreen() {
             mimeType: uploaded.mimeType,
             sizeBytes: uploaded.sizeBytes,
           });
-          await refreshContentVersion();
           setFiles((prev) => [...prev, attached.data]);
           Toast.show({ type: 'success', text1: 'File Attached', text2: filename });
         }
@@ -216,18 +225,28 @@ export default function PdfImageSetupScreen() {
     const [moved] = next.splice(index, 1);
     next.splice(target, 0, moved);
     const reindexed = next.map((f, idx) => ({ ...f, sortOrder: idx + 1 }));
-    setFiles(reindexed);
     if (existingQrId) {
-      await reorderQrFiles(
-        existingQrId,
-        reindexed.map((f) => ({ id: f.id, sort_order: f.sortOrder }))
-      ).then(refreshContentVersion).catch(() => {});
+      try {
+        await reorderQrFiles(
+          existingQrId,
+          reindexed.map((f) => ({ id: f.id, sort_order: f.sortOrder }))
+        );
+      } catch (err) {
+        Toast.show({ type: 'error', text1: 'Could Not Reorder Files', text2: extractErrorMessage(err, 'Please try again.') });
+        return;
+      }
     }
+    setFiles(reindexed);
   };
 
   const handleRemove = async (file: QrFileItem) => {
     if (existingQrId && !file.id.startsWith('temp_')) {
-      await deleteQrFile(existingQrId, file.id).then(refreshContentVersion).catch(() => {});
+      try {
+        await deleteQrFile(existingQrId, file.id);
+      } catch (err) {
+        Toast.show({ type: 'error', text1: 'Could Not Remove File', text2: extractErrorMessage(err, 'The file was not removed.') });
+        return;
+      }
     }
     setFiles((prev) => prev.filter((f) => f.id !== file.id));
   };
@@ -242,11 +261,12 @@ export default function PdfImageSetupScreen() {
     setSaving(true);
     try {
       if (existingQrId) {
+        const latest = await getQrContent(existingQrId);
         await updateQrContent({
           id: existingQrId,
           title: cleanTitle,
           contentType: mode,
-          expected_version: contentVersion,
+          expected_version: latest.data.content_version,
           destination: files[0].fileUrl,
           description: description.trim(),
           content: {
@@ -317,6 +337,19 @@ export default function PdfImageSetupScreen() {
     );
   }
 
+  if (loadError) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <AppHeader title="PDF & Image Setup" showBack />
+        <View style={[styles.card, { margin: 20, alignSelf: 'stretch' }]}>
+          <Text style={styles.cardTitle}>Could Not Load QR Files</Text>
+          <Text style={styles.storageText}>{loadError}</Text>
+          <AppButton label="Retry" onPress={() => setLoadAttempt((attempt) => attempt + 1)} />
+        </View>
+      </View>
+    );
+  }
+
   const usedBytes = storage?.storage_used_bytes || 0;
   const limitBytes = storage?.storage_limit_bytes || 25 * 1024 * 1024;
   const usagePct = Math.min(100, Math.round((usedBytes / limitBytes) * 100));
@@ -343,7 +376,14 @@ export default function PdfImageSetupScreen() {
                 <View style={[styles.progressFill, { width: `${usagePct}%` }]} />
               </View>
             </View>
-          ) : null}
+          ) : storageError ? (
+            <View style={styles.storageBox}>
+              <Text style={styles.storageText}>Storage limits unavailable: {storageError}</Text>
+              <AppButton label="Retry storage limits" variant="secondary" onPress={refreshLimits} />
+            </View>
+          ) : (
+            <ActivityIndicator size="small" color="#BEF264" />
+          )}
         </View>
 
         <View style={styles.modeSwitch}>
@@ -392,9 +432,11 @@ export default function PdfImageSetupScreen() {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>{mode === 'pdf' ? 'Upload PDF Documents' : 'Upload Images'}</Text>
           <Text style={styles.hintText}>
-            {mode === 'pdf'
-              ? `PDF files · Maximum ${storage?.max_pdf_mb || 10} MB per file`
-              : `JPG, PNG, WEBP · Maximum ${storage?.max_image_mb || 5} MB per image`}
+          {storage
+            ? mode === 'pdf'
+              ? `PDF files Â· Maximum ${storage.max_pdf_mb} MB per file`
+              : `JPG, PNG, WEBP Â· Maximum ${storage.max_image_mb} MB per image`
+            : 'Upload limits will appear when storage information loads.'}
           </Text>
 
           <View style={styles.uploadBtnRow}>
@@ -417,7 +459,7 @@ export default function PdfImageSetupScreen() {
           <View style={styles.rowBetween}>
             <Text style={styles.cardTitle}>Uploaded Files</Text>
             <Text style={styles.countText}>
-              {files.length} file{files.length === 1 ? '' : 's'} · {formatBytes(files.reduce((s, f) => s + (f.sizeBytes || 0), 0))}
+              {files.length} file{files.length === 1 ? '' : 's'} Â· {formatBytes(files.reduce((s, f) => s + (f.sizeBytes || 0), 0))}
             </Text>
           </View>
 
@@ -444,10 +486,10 @@ export default function PdfImageSetupScreen() {
 
                   <View style={styles.fileActions}>
                     <Pressable onPress={() => { void handleMove(idx, -1); }} style={styles.smallBtn}>
-                      <Text style={styles.smallBtnText}>↑</Text>
+                      <Text style={styles.smallBtnText}>â†‘</Text>
                     </Pressable>
                     <Pressable onPress={() => { void handleMove(idx, 1); }} style={styles.smallBtn}>
-                      <Text style={styles.smallBtnText}>↓</Text>
+                      <Text style={styles.smallBtnText}>â†“</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => {
@@ -482,7 +524,7 @@ export default function PdfImageSetupScreen() {
         <AppButton
           disabled={saving || uploading}
           label={saving ? 'Saving...' : existingQrId ? 'Update Permanent QR' : 'Create Permanent QR'}
-          trailing="→"
+          trailing="â†’"
           onPress={() => { void handleSave(); }}
         />
       </ScrollView>
@@ -496,7 +538,7 @@ export default function PdfImageSetupScreen() {
               {files.map((f) => (
                 <View key={f.id} style={styles.previewFileRow}>
                   <Text numberOfLines={1} style={styles.previewFileName}>{f.title}</Text>
-                  {showDownloadBtn ? <Text style={styles.previewDl}>View · Download</Text> : <Text style={styles.previewDl}>View</Text>}
+                  {showDownloadBtn ? <Text style={styles.previewDl}>View Â· Download</Text> : <Text style={styles.previewDl}>View</Text>}
                 </View>
               ))}
             </View>
@@ -534,7 +576,7 @@ const styles = StyleSheet.create({
   progressTrack: { height: 6, borderRadius: 999, backgroundColor: '#1E293B', overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: '#BEF264', borderRadius: 999 },
   modeSwitch: { flexDirection: 'row', backgroundColor: '#E2E8F0', borderRadius: 12, padding: 4, gap: 4 },
-  modeBtn: { flex: 1, minHeight: 42, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  modeBtn: { flex: 1, minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   modeBtnActive: { backgroundColor: '#111827' },
   modeText: { color: '#475569', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
   modeTextActive: { color: '#BEF264' },
@@ -551,7 +593,7 @@ const styles = StyleSheet.create({
   inputGroup: { gap: 6 },
   label: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   input: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -565,7 +607,7 @@ const styles = StyleSheet.create({
   uploadBtnRow: { flexDirection: 'row', gap: 8 },
   uploadBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     backgroundColor: '#111827',
     alignItems: 'center',
@@ -574,7 +616,7 @@ const styles = StyleSheet.create({
   uploadBtnText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
   uploadBtnAlt: {
     paddingHorizontal: 16,
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#111827',
@@ -608,14 +650,14 @@ const styles = StyleSheet.create({
   fileTitle: { color: '#0F172A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
   fileMeta: { color: '#64748B', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 11 },
   fileActions: { flexDirection: 'row', gap: 8 },
-  smallBtn: { width: 32, height: 32, borderRadius: 8, backgroundColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' },
+  smallBtn: { width: 48, height: 48, borderRadius: 8, backgroundColor: '#E2E8F0', alignItems: 'center', justifyContent: 'center' },
   smallBtnText: { color: '#0F172A', fontWeight: '700' },
-  replaceBtn: { paddingHorizontal: 12, height: 32, borderRadius: 8, backgroundColor: '#ECFDF5', justifyContent: 'center' },
+  replaceBtn: { paddingHorizontal: 12, minHeight: 48, borderRadius: 8, backgroundColor: '#ECFDF5', justifyContent: 'center' },
   replaceBtnText: { color: '#047857', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  removeBtn: { paddingHorizontal: 12, height: 32, borderRadius: 8, backgroundColor: '#FEE2E2', justifyContent: 'center' },
+  removeBtn: { paddingHorizontal: 12, minHeight: 48, borderRadius: 8, backgroundColor: '#FEE2E2', justifyContent: 'center' },
   removeBtnText: { color: '#DC2626', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   previewBtn: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#111827',

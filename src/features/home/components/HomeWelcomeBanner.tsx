@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
   },
   // DS §5.1 Status Badge style for plan pill
   planPill: {
-    minHeight: 44,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

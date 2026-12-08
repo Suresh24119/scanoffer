@@ -1,14 +1,57 @@
 import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import env from '../../config/env.js';
+import Logger from '../logger/index.js';
 
 const { Pool } = pg;
 
 function flattenParams(params) {
   return params.length === 1 && Array.isArray(params[0]) ? params[0] : params;
+}
+
+function preservePgAliasCase(sql) {
+  let result = '';
+  let quote = null;
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (quote) {
+      result += ch;
+      if (ch === quote) {
+        if (sql[i + 1] === quote) {
+          result += sql[i + 1];
+          i += 1;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      result += ch;
+      continue;
+    }
+
+    if (
+      (ch === 'A' || ch === 'a') &&
+      (sql[i + 1] === 'S' || sql[i + 1] === 's') &&
+      !/[A-Za-z0-9_$]/.test(sql[i - 1] || '') &&
+      !/[A-Za-z0-9_$]/.test(sql[i + 2] || '')
+    ) {
+      const match = sql.slice(i).match(/^(AS)(\s+)([A-Za-z_][A-Za-z0-9_$]*)/i);
+      if (match && /(?=.*[a-z])(?=.*[A-Z])/.test(match[3])) {
+        result += `${match[1]}${match[2]}"${match[3]}"`;
+        i += match[0].length - 1;
+        continue;
+      }
+    }
+    result += ch;
+  }
+  return result;
 }
 
 function normalizeRunResult(result) {
@@ -19,7 +62,7 @@ function normalizeRunResult(result) {
 }
 
 function translateSqlForPg(sql) {
-  let out = sql
+  let out = preservePgAliasCase(sql)
     .replace(/\bCOLLATE\s+NOCASE\b/gi, '')
     .replace(/\bBEGIN\s+IMMEDIATE\b/gi, 'BEGIN')
     .replace(/\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b/gi, 'SERIAL PRIMARY KEY')
@@ -47,57 +90,94 @@ function translateSqlForPg(sql) {
 function normalizePgConnectionString(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
-    const sslMode = parsed.searchParams.get('sslmode');
-    if (
-      sslMode &&
-      ['prefer', 'require', 'verify-ca'].includes(sslMode.toLowerCase()) &&
-      !parsed.searchParams.has('uselibpqcompat')
-    ) {
-      parsed.searchParams.set('uselibpqcompat', 'true');
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    const ipv4Parts = hostname.split('.');
+    const isIpv4Loopback = ipv4Parts.length === 4
+      && ipv4Parts[0] === '127'
+      && ipv4Parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+    const socketHost = parsed.searchParams.get('host') || '';
+    const isLoopback = hostname === 'localhost' || hostname === '::1' || isIpv4Loopback || socketHost.startsWith('/');
+
+    // Remote databases must verify both the certificate chain and host name.
+    // A supplied sslrootcert remains in the URL and is used as the trusted CA.
+    parsed.searchParams.delete('uselibpqcompat');
+    if (!isLoopback) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+    } else if (!parsed.searchParams.has('sslmode') && !parsed.searchParams.has('sslrootcert')) {
+      parsed.searchParams.set('sslmode', 'disable');
     }
     return parsed.toString();
   } catch {
-    return rawUrl;
+    throw new Error('DATABASE_URL must be a valid PostgreSQL connection URL.');
   }
 }
 
 let db;
+const requestContext = new AsyncLocalStorage();
+
+function withRequestContext(callback) {
+  if (requestContext.getStore()) return callback();
+  return requestContext.run({ id: randomUUID(), transactionClient: null }, callback);
+}
 
 if (env.databaseUrl) {
   const pool = new Pool({
     connectionString: normalizePgConnectionString(env.databaseUrl),
-    ssl: { rejectUnauthorized: false },
+  });
+  pool.on('error', (error) => {
+    const code = /^[A-Z0-9_]{1,80}$/.test(String(error?.code || '')) ? error.code : 'DATABASE_CONNECTION_ERROR';
+    Logger.error(`[database] idle PostgreSQL connection error (${code})`);
   });
 
-  let txClient = null;
-  const activeRunner = () => txClient || pool;
+  const activeRunner = () => requestContext.getStore()?.transactionClient || pool;
 
   const pgExec = async (sql) => {
     const trimmed = sql.trim();
     if (!trimmed || /^PRAGMA\b/i.test(trimmed)) return;
     if (/^BEGIN(\s+IMMEDIATE)?$/i.test(trimmed)) {
-      if (!txClient) txClient = await pool.connect();
-      await txClient.query('BEGIN');
+      const context = requestContext.getStore();
+      if (!context) throw new Error('A request context is required for database transactions.');
+      if (context.transactionClient) throw new Error('Nested database transactions are not supported.');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        context.transactionClient = client;
+      } catch (error) {
+        client.release(error);
+        throw error;
+      }
       return;
     }
     if (/^COMMIT$/i.test(trimmed)) {
-      if (txClient) {
+      const context = requestContext.getStore();
+      const client = context?.transactionClient;
+      if (client) {
+        let releaseError;
         try {
-          await txClient.query('COMMIT');
+          await client.query('COMMIT');
+        } catch (error) {
+          releaseError = error;
+          throw error;
         } finally {
-          txClient.release();
-          txClient = null;
+          client.release(releaseError);
+          context.transactionClient = null;
         }
       }
       return;
     }
     if (/^ROLLBACK$/i.test(trimmed)) {
-      if (txClient) {
+      const context = requestContext.getStore();
+      const client = context?.transactionClient;
+      if (client) {
+        let releaseError;
         try {
-          await txClient.query('ROLLBACK');
+          await client.query('ROLLBACK');
+        } catch (error) {
+          releaseError = error;
+          throw error;
         } finally {
-          txClient.release();
-          txClient = null;
+          client.release(releaseError);
+          context.transactionClient = null;
         }
       }
       return;
@@ -120,6 +200,9 @@ if (env.databaseUrl) {
     async all(sql, ...params) {
       const res = await activeRunner().query(translateSqlForPg(sql), flattenParams(params));
       return res.rows;
+    },
+    async close() {
+      await pool.end();
     },
     prepare(sql) {
       const pgSql = translateSqlForPg(sql);
@@ -145,33 +228,110 @@ if (env.databaseUrl) {
   const databasePath = resolve(backendRoot, env.dbPath);
   mkdirSync(dirname(databasePath), { recursive: true });
   const rawDb = new DatabaseSync(databasePath);
+  let transactionOwner = null;
+  const transactionWaiters = [];
+
+  const wakeTransactionWaiters = () => {
+    for (const wake of transactionWaiters.splice(0)) wake();
+  };
+
+  const waitForTransactionAccess = async (requestId = requestContext.getStore()?.id) => {
+    while (transactionOwner && transactionOwner !== requestId) {
+      await new Promise((resolve) => transactionWaiters.push(resolve));
+    }
+  };
+
+  const beginTransaction = async (sql) => {
+    const context = requestContext.getStore();
+    if (!context) throw new Error('A request context is required for database transactions.');
+    if (transactionOwner === context.id) throw new Error('Nested database transactions are not supported.');
+    for (;;) {
+      await waitForTransactionAccess(context.id);
+      if (transactionOwner) continue;
+      transactionOwner = context.id;
+      try {
+        rawDb.exec(sql);
+        return;
+      } catch (error) {
+        transactionOwner = null;
+        wakeTransactionWaiters();
+        throw error;
+      }
+    }
+  };
+
+  const finishTransaction = async (sql, releaseOnFailure) => {
+    const context = requestContext.getStore();
+    await waitForTransactionAccess(context?.id);
+    let completed = false;
+    try {
+      rawDb.exec(sql);
+      completed = true;
+    } finally {
+      if ((completed || releaseOnFailure) && context && transactionOwner === context.id) {
+        transactionOwner = null;
+        wakeTransactionWaiters();
+      }
+    }
+  };
 
   db = {
     isPostgres: false,
     raw: rawDb,
     async exec(sql) {
+      const trimmed = sql.trim();
+      if (/^BEGIN(\s+IMMEDIATE)?$/i.test(trimmed)) return beginTransaction(trimmed);
+      if (/^COMMIT$/i.test(trimmed)) return finishTransaction(trimmed, false);
+      if (/^ROLLBACK$/i.test(trimmed)) return finishTransaction(trimmed, true);
+      await waitForTransactionAccess();
       rawDb.exec(sql);
     },
     async run(sql, ...params) {
+      await waitForTransactionAccess();
       return normalizeRunResult(rawDb.prepare(sql).run(...flattenParams(params)));
     },
     async get(sql, ...params) {
+      await waitForTransactionAccess();
       return rawDb.prepare(sql).get(...flattenParams(params));
     },
     async all(sql, ...params) {
+      await waitForTransactionAccess();
       return rawDb.prepare(sql).all(...flattenParams(params));
+    },
+    async close() {
+      rawDb.close();
     },
     prepare(sql) {
       const statement = rawDb.prepare(sql);
       return {
-        run: async (...params) => normalizeRunResult(statement.run(...flattenParams(params))),
-        get: async (...params) => statement.get(...flattenParams(params)),
-        all: async (...params) => statement.all(...flattenParams(params)),
+        run: async (...params) => {
+          await waitForTransactionAccess();
+          return normalizeRunResult(statement.run(...flattenParams(params)));
+        },
+        get: async (...params) => {
+          await waitForTransactionAccess();
+          return statement.get(...flattenParams(params));
+        },
+        all: async (...params) => {
+          await waitForTransactionAccess();
+          return statement.all(...flattenParams(params));
+        },
       };
     },
   };
 
   await db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+}
+
+db.withRequestContext = withRequestContext;
+
+async function addColumnIfMissing(table, column, definition) {
+  try {
+    await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  } catch (error) {
+    const duplicateColumn = error?.code === '42701' || /duplicate column name/i.test(String(error?.message || ''));
+    if (!duplicateColumn) throw error;
+  }
 }
 
 export { db };
@@ -184,6 +344,15 @@ await db.exec(`
     email TEXT NOT NULL COLLATE NOCASE UNIQUE,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS user_tutorial_states (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tutorial_key TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'skipped')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, tutorial_key)
   );
 
   CREATE TABLE IF NOT EXISTS business_profiles (
@@ -548,6 +717,20 @@ await db.exec(`
     UNIQUE (program_id, customer_phone)
   );
 
+  CREATE TABLE IF NOT EXISTS loyalty_reward_access_tokens (
+    id TEXT PRIMARY KEY,
+    membership_id TEXT NOT NULL REFERENCES loyalty_memberships(id) ON DELETE CASCADE,
+    business_id TEXT NOT NULL REFERENCES business_profiles(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_loyalty_access_membership
+    ON loyalty_reward_access_tokens(membership_id, revoked_at, expires_at);
+
   CREATE TABLE IF NOT EXISTS loyalty_point_transactions (
     id TEXT PRIMARY KEY,
     membership_id TEXT NOT NULL REFERENCES loyalty_memberships(id) ON DELETE CASCADE,
@@ -587,7 +770,24 @@ await db.exec(`
     redeemed_by TEXT NOT NULL DEFAULT '',
     idempotency_key TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    customer_claim_id TEXT NOT NULL DEFAULT '',
+    purchase_amount REAL NOT NULL DEFAULT 0,
+    discount_amount REAL NOT NULL DEFAULT 0,
+    final_order_amount REAL NOT NULL DEFAULT 0,
+    remaining_points INTEGER NOT NULL DEFAULT 0,
     UNIQUE (membership_id, idempotency_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS loyalty_reward_claims (
+    id TEXT PRIMARY KEY,
+    business_id TEXT NOT NULL REFERENCES business_profiles(id) ON DELETE CASCADE,
+    membership_id TEXT NOT NULL REFERENCES loyalty_memberships(id) ON DELETE CASCADE,
+    reward_id TEXT NOT NULL REFERENCES loyalty_rewards(id) ON DELETE CASCADE,
+    claim_token_hash TEXT NOT NULL UNIQUE,
+    claim_status TEXT NOT NULL DEFAULT 'pending' CHECK (claim_status IN ('pending', 'redeemed', 'expired', 'cancelled')),
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    redeemed_at TEXT NOT NULL DEFAULT ''
   );
 
   CREATE TABLE IF NOT EXISTS admin_users (
@@ -726,6 +926,7 @@ await db.exec(`
     id TEXT PRIMARY KEY,
     coupon_id TEXT NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
     business_id TEXT NOT NULL REFERENCES business_profiles(id) ON DELETE CASCADE,
+    membership_id TEXT REFERENCES loyalty_memberships(id) ON DELETE SET NULL,
     claim_token_hash TEXT NOT NULL UNIQUE,
     claim_status TEXT NOT NULL DEFAULT 'claimed' CHECK (claim_status IN ('claimed', 'redeemed', 'expired', 'cancelled')),
     rules_snapshot TEXT NOT NULL DEFAULT '{}',
@@ -1040,6 +1241,12 @@ for (const [table, column, definition] of [
   ['coupons', 'total_claimed', 'INTEGER NOT NULL DEFAULT 0'],
   ['coupons', 'status', "TEXT NOT NULL DEFAULT 'active'"],
   ['coupons', 'terms', "TEXT NOT NULL DEFAULT ''"],
+  ['coupon_claims', 'membership_id', 'TEXT REFERENCES loyalty_memberships(id) ON DELETE SET NULL'],
+  ['loyalty_redemptions', 'customer_claim_id', "TEXT NOT NULL DEFAULT ''"],
+  ['loyalty_redemptions', 'purchase_amount', 'REAL NOT NULL DEFAULT 0'],
+  ['loyalty_redemptions', 'discount_amount', 'REAL NOT NULL DEFAULT 0'],
+  ['loyalty_redemptions', 'final_order_amount', 'REAL NOT NULL DEFAULT 0'],
+  ['loyalty_redemptions', 'remaining_points', 'INTEGER NOT NULL DEFAULT 0'],
   ['loyalty_programs', 'purchase_amount_per_point', 'REAL NOT NULL DEFAULT 10'],
   ['loyalty_programs', 'minimum_purchase', 'REAL NOT NULL DEFAULT 0'],
   ['loyalty_programs', 'welcome_bonus_points', 'INTEGER NOT NULL DEFAULT 0'],
@@ -1048,12 +1255,21 @@ for (const [table, column, definition] of [
   ['subscription_checkouts', 'payment_link_id', "TEXT NOT NULL DEFAULT ''"],
   ['subscription_checkouts', 'payment_url', "TEXT NOT NULL DEFAULT ''"],
 ]) {
-  try {
-    await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
-  } catch (_e) {
-    // Column already exists
-  }
+  await addColumnIfMissing(table, column, definition);
 }
+
+await db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_coupon_claims_membership_status
+    ON coupon_claims(membership_id, claim_status, claimed_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_coupon_claims_one_active_member_coupon
+    ON coupon_claims(membership_id, coupon_id) WHERE membership_id IS NOT NULL AND claim_status = 'claimed';
+  CREATE INDEX IF NOT EXISTS idx_loyalty_reward_claims_member_status
+    ON loyalty_reward_claims(membership_id, claim_status, created_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_reward_claims_one_pending_member_reward
+    ON loyalty_reward_claims(membership_id, reward_id) WHERE claim_status = 'pending';
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_redemptions_customer_claim
+    ON loyalty_redemptions(customer_claim_id) WHERE customer_claim_id <> '';
+`);
 
 await db.exec(`
   CREATE TABLE IF NOT EXISTS product_categories (
@@ -1245,11 +1461,7 @@ for (const [column, definition] of [
   ['archived_at', "TEXT NOT NULL DEFAULT ''"],
   ['updated_at', "TEXT NOT NULL DEFAULT ''"],
 ]) {
-  try {
-    await db.exec(`ALTER TABLE products ADD COLUMN ${column} ${definition};`);
-  } catch (_e) {
-    // Column already exists.
-  }
+  await addColumnIfMissing('products', column, definition);
 }
 
 await db.exec('CREATE INDEX IF NOT EXISTS idx_products_business_status ON products(business_id, status, is_archived, created_at DESC);');
@@ -1309,13 +1521,16 @@ for (const [column, definition] of [
   ['device_type', 'TEXT'],
   ['browser_type', 'TEXT'],
   ['content_version', 'INTEGER NOT NULL DEFAULT 1'],
+  ['visit_id', "TEXT NOT NULL DEFAULT ''"],
 ]) {
-  try {
-    await db.exec(`ALTER TABLE scan_events ADD COLUMN ${column} ${definition};`);
-  } catch (_e) {
-    // Column already exists
-  }
+  await addColumnIfMissing('scan_events', column, definition);
 }
+
+await db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_scan_events_qr_visit
+  ON scan_events(qr_code_id, visit_id)
+  WHERE visit_id <> '';
+`);
 
 // Ensure extended columns exist on offers
 for (const [col, def] of [
@@ -1335,20 +1550,21 @@ for (const [col, def] of [
   ['usage_limit', 'INTEGER DEFAULT 0'],
   ['updated_at', "TEXT DEFAULT ''"],
 ]) {
-  try {
-    await db.exec(`ALTER TABLE offers ADD COLUMN ${col} ${def};`);
-  } catch (_e) {
-    // Column already exists
-  }
+  await addColumnIfMissing('offers', col, def);
 }
 
 // Ensure extended columns exist on business_profiles
 for (const col of ['description', 'phone', 'website', 'logo_url']) {
-  try {
-    await db.exec(`ALTER TABLE business_profiles ADD COLUMN ${col} TEXT DEFAULT '';`);
-  } catch (_e) {
-    // Column already exists
-  }
+  await addColumnIfMissing('business_profiles', col, "TEXT DEFAULT ''");
 }
+
+for (const [table, column, definition] of [
+  ['otps', 'attempts', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pending_signups', 'otp_attempts', 'INTEGER NOT NULL DEFAULT 0'],
+]) {
+  await addColumnIfMissing(table, column, definition);
+}
+await db.exec('CREATE INDEX IF NOT EXISTS idx_otps_expiry ON otps(expires_at);');
+await db.exec('CREATE INDEX IF NOT EXISTS idx_pending_signups_expiry ON pending_signups(expires_at);');
 
 export default db;

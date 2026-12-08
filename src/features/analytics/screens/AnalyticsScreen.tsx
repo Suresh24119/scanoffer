@@ -19,7 +19,8 @@ import { ScanTrendsChart, type ScanTrendBar } from '@/features/analytics/compone
 import { DeviceBreakdownCard } from '@/features/analytics/components/DeviceBreakdownCard';
 import { TopQrCodesCard } from '@/features/analytics/components/TopQrCodesCard';
 import { useAnalyticsOverview } from '@/features/analytics/hooks/useAnalytics';
-import { AnalyticsPeriod, generateAnalyticsReport } from '@/features/analytics/services/analyticsApi';
+import { generateAnalyticsReport } from '@/features/analytics/services/analyticsApi';
+import type { AnalyticsPeriod } from '@/types/analytics';
 import { useDashboard } from '@/features/home/hooks/useDashboard';
 import { readSessionToken } from '@/services/auth/session';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';

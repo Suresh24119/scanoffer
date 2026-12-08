@@ -1,15 +1,18 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
   Pressable,
   RefreshControl,
+  Share,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,12 +26,15 @@ import {
   getMemberPointTransactions,
   listLoyaltyMembers,
   listLoyaltyRewards,
+  issueLoyaltyRewardAccess,
+  redeemLoyaltyReward,
+  upsertLoyaltyProgram,
+} from '@/features/loyalty/services/loyaltyApi';
+import type {
   LoyaltyMember,
   LoyaltyReward,
   LoyaltyTransactionItem,
-  redeemLoyaltyReward,
-  upsertLoyaltyProgram,
-} from '@/services/api/loyalty';
+} from '@/types/loyalty';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
@@ -48,6 +54,8 @@ export default function LoyaltyScreen() {
   const [tab, setTab] = useState<'overview' | 'members' | 'rewards' | 'calculator'>('overview');
   const [modal, setModal] = useState<'enroll' | 'earn' | 'reward' | 'program' | null>(null);
   const [cardMember, setCardMember] = useState<LoyaltyMember | null>(null);
+  const [rewardsLink, setRewardsLink] = useState('');
+  const [sharingMemberId, setSharingMemberId] = useState<string | null>(null);
   const [selectedMember, setSelectedMember] = useState<LoyaltyMember | null>(null);
   const [redeemTarget, setRedeemTarget] = useState<LoyaltyReward | null>(null);
   const [historyMember, setHistoryMember] = useState<LoyaltyMember | null>(null);
@@ -65,6 +73,41 @@ export default function LoyaltyScreen() {
     } finally {
       setLoadingHistory(false);
     }
+  };
+
+  const createRewardsLink = async (member: LoyaltyMember) => {
+    setSharingMemberId(member.id);
+    setRewardsLink('');
+    try {
+      const response = await issueLoyaltyRewardAccess(member.id);
+      const link = Linking.createURL('customer-rewards', {
+        queryParams: { token: response.data.access_token },
+      });
+      setRewardsLink(link);
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Link could not be created',
+        text2: error?.response?.data?.error || 'Please try again.',
+      });
+    } finally {
+      setSharingMemberId(null);
+    }
+  };
+
+  const shareRewardsLink = async () => {
+    if (!rewardsLink) return;
+    try {
+      await Share.share({ title: 'Your ScanOffer rewards', message: rewardsLink });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Could not open sharing options' });
+    }
+  };
+
+  const copyRewardsLink = async () => {
+    if (!rewardsLink) return;
+    const copied = await Clipboard.setStringAsync(rewardsLink, { android: { isSensitive: true } });
+    Toast.show(copied ? { type: 'success', text1: 'Rewards link copied' } : { type: 'error', text1: 'Could not copy the link' });
   };
 
   const [phone, setPhone] = useState('');
@@ -188,13 +231,13 @@ export default function LoyaltyScreen() {
         refreshControl={<RefreshControl refreshing={dashQuery.isRefetching} onRefresh={invalidateAll} tintColor="#111827" />}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(32, insets.bottom + 24) }]}>
         <View style={styles.heroCard}>
-          <Text style={styles.kicker}>LOYALTY PROGRAM · {dash?.program?.name || 'CUSTOMER REWARDS'}</Text>
+          <Text style={styles.kicker}>LOYALTY PROGRAM Â· {dash?.program?.name || 'CUSTOMER REWARDS'}</Text>
           <View style={styles.statsRow}>
             <View style={styles.statBox}><Text style={styles.statVal}>{dash?.stats?.loyalty_members ?? 0}</Text><Text style={styles.statLabel}>Members</Text></View>
             <View style={styles.statBox}><Text style={styles.statVal}>{dash?.stats?.points_issued ?? 0}</Text><Text style={styles.statLabel}>Pts Issued</Text></View>
             <View style={styles.statBox}><Text style={styles.statVal}>{dash?.stats?.rewards_redeemed ?? 0}</Text><Text style={styles.statLabel}>Redeemed</Text></View>
           </View>
-          <Text style={styles.heroSub}>Earn rate: ₹{rate} = 1 Point · Welcome Bonus: {dash?.program?.welcome_bonus_points ?? 0} pts</Text>
+          <Text style={styles.heroSub}>Earn rate: â‚¹{rate} = 1 Point Â· Welcome Bonus: {dash?.program?.welcome_bonus_points ?? 0} pts</Text>
           <View style={styles.heroActions}>
             <Pressable onPress={() => setModal('enroll')} style={styles.limeBtn}><Text style={styles.limeBtnText}>+ Enroll Member</Text></Pressable>
             <Pressable onPress={() => setModal('reward')} style={styles.ghostBtn}><Text style={styles.ghostBtnText}>+ New Reward</Text></Pressable>
@@ -217,16 +260,16 @@ export default function LoyaltyScreen() {
         ) : tab === 'calculator' ? (
           <View style={[styles.card, darkMode && styles.cardDark]}>
             <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Loyalty Points Calculator</Text>
-            <TextInput value={calcAmount} onChangeText={setCalcAmount} keyboardType="numeric" placeholder="Purchase Amount (₹)" style={[styles.input, darkMode && styles.inputDark]} />
+            <TextInput value={calcAmount} onChangeText={setCalcAmount} keyboardType="numeric" placeholder="Purchase Amount (â‚¹)" style={[styles.input, darkMode && styles.inputDark]} />
             <View style={styles.tabRow}>
               {(['bronze', 'silver', 'gold', 'platinum'] as const).map((tier) => (
                 <Pressable key={tier} onPress={() => setCalcTier(tier)} style={[styles.tabChip, calcTier === tier && styles.tabChipActive]}>
-                  <Text style={[styles.tabText, calcTier === tier && styles.tabTextActive]}>{tier.toUpperCase()} ({TIER_MULTIPLIERS[tier]}×)</Text>
+                  <Text style={[styles.tabText, calcTier === tier && styles.tabTextActive]}>{tier.toUpperCase()} ({TIER_MULTIPLIERS[tier]}Ã—)</Text>
                 </Pressable>
               ))}
             </View>
             <View style={styles.calcSummary}>
-              <Text style={styles.calcLabel}>Base Points: {baseCalcPts} · Tier Bonus: +{bonusCalcPts}</Text>
+              <Text style={styles.calcLabel}>Base Points: {baseCalcPts} Â· Tier Bonus: +{bonusCalcPts}</Text>
               <Text style={styles.calcTotal}>{totalCalcPts} Points</Text>
             </View>
           </View>
@@ -241,7 +284,7 @@ export default function LoyaltyScreen() {
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{rw.name}</Text>
-                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{rw.requiredPoints} Points · Value ₹{rw.rewardValue} · Redeemed {rw.redeemedCount}</Text>
+                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{rw.requiredPoints} Points Â· Value â‚¹{rw.rewardValue} Â· Redeemed {rw.redeemedCount}</Text>
                   </View>
                   <Pressable onPress={() => setRedeemTarget(rw)} style={styles.limeBtn}><Text style={styles.limeBtnText}>Redeem</Text></Pressable>
                 </View>
@@ -258,14 +301,14 @@ export default function LoyaltyScreen() {
               <View key={m.id} style={[styles.card, darkMode && styles.cardDark]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{m.customerName} · {m.membershipLevel.toUpperCase()}</Text>
-                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{m.membershipNumber} · {m.customerPhone}</Text>
+                    <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{m.customerName} Â· {m.membershipLevel.toUpperCase()}</Text>
+                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{m.membershipNumber} Â· {m.customerPhone}</Text>
                   </View>
                   <Text style={styles.pointsBadge}>{m.availablePoints} pts</Text>
                 </View>
                 <View style={styles.heroActions}>
                   <Pressable onPress={() => { setSelectedMember(m); setModal('earn'); }} style={styles.outlineBtn}><Text style={[styles.outlineText, darkMode && styles.textDark]}>+ Add Points</Text></Pressable>
-                  <Pressable onPress={() => setCardMember(m)} style={styles.outlineBtn}><Text style={[styles.outlineText, darkMode && styles.textDark]}>Loyalty Card</Text></Pressable>
+                  <Pressable onPress={() => { setRewardsLink(''); setCardMember(m); }} style={styles.outlineBtn}><Text style={[styles.outlineText, darkMode && styles.textDark]}>Loyalty Card</Text></Pressable>
                   <Pressable onPress={() => { void openMemberHistory(m); }} style={styles.outlineBtn}><Text style={[styles.outlineText, darkMode && styles.textDark]}>History</Text></Pressable>
                 </View>
               </View>
@@ -283,28 +326,28 @@ export default function LoyaltyScreen() {
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Enroll Loyalty Customer</Text>
                 <TextInput value={name} onChangeText={setName} placeholder="Customer Name" style={styles.input} />
                 <TextInput value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Mobile Number *" style={styles.input} />
-                <AppButton disabled={enrollMut.isPending} label={enrollMut.isPending ? 'Enrolling…' : 'Enroll Member'} onPress={() => enrollMut.mutate()} />
+                <AppButton disabled={enrollMut.isPending} label={enrollMut.isPending ? 'Enrollingâ€¦' : 'Enroll Member'} onPress={() => enrollMut.mutate()} />
               </>
             ) : modal === 'earn' ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Add Points for {selectedMember?.customerName}</Text>
-                <TextInput value={purchaseAmount} onChangeText={setPurchaseAmount} keyboardType="numeric" placeholder="Purchase Amount (₹)" style={styles.input} />
+                <TextInput value={purchaseAmount} onChangeText={setPurchaseAmount} keyboardType="numeric" placeholder="Purchase Amount (â‚¹)" style={styles.input} />
                 <TextInput value={orderRef} onChangeText={setOrderRef} placeholder="Order Reference (optional)" style={styles.input} />
-                <AppButton disabled={earnMut.isPending} label={earnMut.isPending ? 'Crediting…' : 'Credit Points'} onPress={() => earnMut.mutate()} />
+                <AppButton disabled={earnMut.isPending} label={earnMut.isPending ? 'Creditingâ€¦' : 'Credit Points'} onPress={() => earnMut.mutate()} />
               </>
             ) : modal === 'reward' ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Create Reward</Text>
-                <TextInput value={rewardName} onChangeText={setRewardName} placeholder="Reward Name (e.g. ₹100 OFF)" style={styles.input} />
+                <TextInput value={rewardName} onChangeText={setRewardName} placeholder="Reward Name (e.g. â‚¹100 OFF)" style={styles.input} />
                 <TextInput value={rewardPoints} onChangeText={setRewardPoints} keyboardType="numeric" placeholder="Required Points" style={styles.input} />
-                <TextInput value={rewardValue} onChangeText={setRewardValue} keyboardType="numeric" placeholder="Discount Value (₹)" style={styles.input} />
-                <AppButton disabled={createRewardMut.isPending} label={createRewardMut.isPending ? 'Creating…' : 'Create Reward'} onPress={() => createRewardMut.mutate()} />
+                <TextInput value={rewardValue} onChangeText={setRewardValue} keyboardType="numeric" placeholder="Discount Value (â‚¹)" style={styles.input} />
+                <AppButton disabled={createRewardMut.isPending} label={createRewardMut.isPending ? 'Creatingâ€¦' : 'Create Reward'} onPress={() => createRewardMut.mutate()} />
               </>
             ) : modal === 'program' ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Loyalty Program Rules</Text>
                 <TextInput value={progName} onChangeText={setProgName} placeholder="Program Name" style={styles.input} />
-                <TextInput value={amountPerPoint} onChangeText={setAmountPerPoint} keyboardType="numeric" placeholder="₹ per 1 Point (e.g. 10)" style={styles.input} />
+                <TextInput value={amountPerPoint} onChangeText={setAmountPerPoint} keyboardType="numeric" placeholder="â‚¹ per 1 Point (e.g. 10)" style={styles.input} />
                 <TextInput value={welcomeBonus} onChangeText={setWelcomeBonus} keyboardType="numeric" placeholder="Welcome Bonus Points" style={styles.input} />
                 <AppButton disabled={programMut.isPending} label="Save Program Rules" onPress={() => programMut.mutate()} />
               </>
@@ -319,9 +362,32 @@ export default function LoyaltyScreen() {
           <View style={styles.loyaltyCardSheet}>
             <Text style={styles.kicker}>DIGITAL LOYALTY CARD</Text>
             <Text style={styles.heroTitle}>{cardMember?.customerName}</Text>
-            <Text style={styles.heroSub}>{cardMember?.membershipNumber} · {cardMember?.membershipLevel.toUpperCase()} MEMBER</Text>
+            <Text style={styles.heroSub}>{cardMember?.membershipNumber} Â· {cardMember?.membershipLevel.toUpperCase()} MEMBER</Text>
             <Text style={styles.cardPointsHero}>{cardMember?.availablePoints ?? 0} Points</Text>
             <Text style={styles.heroSub}>Lifetime Qualifying: {cardMember?.lifetimeQualifyingPoints ?? 0} pts</Text>
+            {!rewardsLink ? (
+              <AppButton
+                disabled={!cardMember || sharingMemberId === cardMember.id}
+                label={sharingMemberId === cardMember?.id ? 'Creating linkâ€¦' : 'Create customer rewards link'}
+                onPress={() => { if (cardMember) void createRewardsLink(cardMember); }}
+              />
+            ) : (
+              <View style={styles.shareLinkBox}>
+                <Text style={styles.shareLinkHint}>Share this private link with the customer. It expires in 180 days; creating another link will replace it.</Text>
+                <Text selectable style={styles.shareLinkText}>{rewardsLink}</Text>
+                <AppButton label="Share rewards link" onPress={() => void shareRewardsLink()} />
+                <Pressable accessibilityRole="button" onPress={() => void copyRewardsLink()} style={styles.copyLinkButton}>
+                  <Text style={styles.copyLinkText}>Copy link</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={sharingMemberId === cardMember?.id}
+                  onPress={() => { if (cardMember) void createRewardsLink(cardMember); }}
+                  style={styles.rotateLinkButton}>
+                  <Text style={styles.rotateLinkText}>{sharingMemberId === cardMember?.id ? 'Creatingâ€¦' : 'Create a new link'}</Text>
+                </Pressable>
+              </View>
+            )}
             <AppButton label="Close Card" onPress={() => setCardMember(null)} />
           </View>
         </View>
@@ -348,7 +414,7 @@ export default function LoyaltyScreen() {
       <Modal transparent visible={Boolean(historyMember)} animationType="slide" onRequestClose={() => setHistoryMember(null)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, darkMode && styles.cardDark, { maxHeight: '75%' }]}>
-            <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>{historyMember?.customerName} · Points History</Text>
+            <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>{historyMember?.customerName} Â· Points History</Text>
             {loadingHistory ? <ActivityIndicator color="#111827" /> : historyItems.length === 0 ? (
               <Text style={styles.muted}>No points transactions yet.</Text>
             ) : (
@@ -377,7 +443,7 @@ export default function LoyaltyScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 14, gap: 14, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  headerChip: { minHeight: 38, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', justifyContent: 'center' },
+  headerChip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', justifyContent: 'center' },
   headerChipText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   heroCard: { backgroundColor: '#111827', borderRadius: 22, padding: 18, gap: 12 },
   kicker: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 10, letterSpacing: 1 },
@@ -388,12 +454,12 @@ const styles = StyleSheet.create({
   statVal: { color: '#BEF264', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 18 },
   statLabel: { color: '#D1D5DB', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 11 },
   heroActions: { flexDirection: 'row', gap: 10 },
-  limeBtn: { minHeight: 42, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#BEF264', alignItems: 'center', justifyContent: 'center' },
+  limeBtn: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#BEF264', alignItems: 'center', justifyContent: 'center' },
   limeBtnText: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  ghostBtn: { minHeight: 42, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' },
+  ghostBtn: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' },
   ghostBtnText: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   tabRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tabChip: { minHeight: 40, paddingHorizontal: 12, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', justifyContent: 'center' },
+  tabChip: { minHeight: 48, paddingHorizontal: 12, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', justifyContent: 'center' },
   tabChipActive: { backgroundColor: '#111827', borderColor: '#111827' },
   tabText: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   tabTextActive: { color: '#BEF264' },
@@ -406,7 +472,7 @@ const styles = StyleSheet.create({
   textDark: { color: '#F9FAFB' },
   mutedDark: { color: '#CBD5E1' },
   pointsBadge: { backgroundColor: '#ECFCCB', color: '#365314', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99, fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 12 },
-  outlineBtn: { flex: 1, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' },
+  outlineBtn: { flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' },
   outlineText: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   input: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#FFFFFF', paddingHorizontal: 14, fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
   inputDark: { backgroundColor: '#111827', borderColor: '#475569', color: '#F9FAFB' },
@@ -416,8 +482,15 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
   modalSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
   modalHandle: { width: 42, height: 4, borderRadius: 99, backgroundColor: '#CBD5E1', alignSelf: 'center' },
-  cancelLink: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  cancelLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   loyaltyCardSheet: { margin: 20, backgroundColor: '#111827', borderRadius: 24, padding: 24, gap: 10, alignItems: 'center' },
   cardPointsHero: { color: '#BEF264', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 34, marginVertical: 8 },
+  shareLinkBox: { width: '100%', gap: 8, marginTop: 4 },
+  shareLinkHint: { color: '#D1D5DB', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  shareLinkText: { color: '#E5E7EB', backgroundColor: '#1F2937', padding: 10, borderRadius: 10, fontSize: 11 },
+  copyLinkButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: '#BEF264' },
+  copyLinkText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
+  rotateLinkButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  rotateLinkText: { color: '#D1D5DB', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   memberPick: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E5E7EB' },
 });

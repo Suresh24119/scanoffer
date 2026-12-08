@@ -18,8 +18,8 @@ import Toast from 'react-native-toast-message';
 import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSubscriptionModal';
 import { useCreateQr, useQrDetail, useUpdateQrContent } from '@/features/qr/hooks/useQr';
 import { CountryCodeOption, WhatsAppTemplate } from '@/features/qr/types';
-import { getWhatsAppTemplates } from '@/services/api/qr';
-import { SubscriptionEligibility } from '@/services/api/subscription';
+import { getWhatsAppTemplates } from '@/features/qr/services/qrApi';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { MediaUploader } from '@/shared/components/media-uploader';
@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
   inputGroup: { gap: 6 },
   label: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   input: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -397,6 +397,7 @@ const styles = StyleSheet.create({
   textArea: { minHeight: 80, paddingVertical: 10, textAlignVertical: 'top' },
   countryRow: { gap: 8 },
   countryChip: {
+    minHeight: 48,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
@@ -409,7 +410,7 @@ const styles = StyleSheet.create({
   countryTextActive: { color: '#BEF264' },
   phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   ccBadge: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 14,
     borderRadius: 12,
     backgroundColor: '#075E54',
@@ -436,7 +437,7 @@ const styles = StyleSheet.create({
   modeRow: { flexDirection: 'row', gap: 8 },
   modeChip: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -449,7 +450,7 @@ const styles = StyleSheet.create({
   modeChipText: { color: '#334155', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12, textAlign: 'center' },
   modeChipTextActive: { color: '#BEF264' },
   previewBtn: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#111827',
@@ -474,7 +475,7 @@ const styles = StyleSheet.create({
   waBubbleText: { color: '#111827', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 13 },
   waFooter: { backgroundColor: '#FFFFFF', padding: 14, gap: 10 },
   waOpenBtn: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     backgroundColor: '#25D366',
     alignItems: 'center',

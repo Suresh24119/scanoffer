@@ -15,7 +15,7 @@ export interface BusinessProfile {
   phone?: string;
   website?: string;
   logoUrl?: string;
-  plan: 'free';
+  plan: string;
   status: 'active' | 'inactive';
 }
 

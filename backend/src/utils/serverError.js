@@ -17,8 +17,8 @@ class ServerError extends Error {
         httpStatusCode: 500,
         body: {
           code: 'internal_server_error',
-          error: this.message || 'Internal server error',
-          message: this.message || 'Internal server error',
+          error: 'Internal server error',
+          message: 'Internal server error',
         },
       };
     }

@@ -36,8 +36,8 @@ import {
   useRestoreArchivedQr,
   useUpdateQrStatus,
 } from '@/features/qr/hooks/useQr';
-import { SubscriptionEligibility } from '@/services/api/subscription';
-import { validateQr } from '@/services/api/qr';
+import type { SubscriptionEligibility } from '@/types/subscription';
+import { validateQr } from '@/features/qr/services/qrApi';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';

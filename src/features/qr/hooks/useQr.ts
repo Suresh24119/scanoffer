@@ -17,7 +17,7 @@ import {
   restoreArchivedQr,
   updateQrContent,
   updateQrStatus,
-} from '@/services/api/qr';
+} from '@/features/qr/services/qrApi';
 import {
   CreateQrPayload,
   CreateQrResponse,
@@ -195,7 +195,7 @@ export function useUpdateQrStatus() {
   const queryClient = useQueryClient();
 
   return useMutation<UpdateQrStatusResponse, any, UpdateQrStatusPayload>({
-    mutationFn: (payload) => updateQrStatus(payload),
+    mutationFn: (payload) => updateQrStatus(payload.id, payload),
     onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: qrKeys.detail(variables.id) });
       queryClient.invalidateQueries({ queryKey: qrKeys.lists() });

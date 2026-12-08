@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import env from '../../config/env.js';
 import constant from '../../config/constant.js';
+import db from '../../service/database/index.js';
 
 const secret = env.jwtSecret;
 if (!secret || Buffer.byteLength(secret, 'utf8') < 32) {
@@ -13,15 +14,16 @@ export function createToken(userId) {
   return jwt.sign({}, secret, { ...tokenOptions, subject: userId });
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const authorization = req.get('authorization') || '';
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) {
     return res.status(401).json({ error: 'Sign in to continue.' });
   }
 
+  let payload;
   try {
-    const payload = jwt.verify(match[1], secret, {
+    payload = jwt.verify(match[1], secret, {
       algorithms: ['HS256'],
       audience: tokenOptions.audience,
       issuer: tokenOptions.issuer,
@@ -29,9 +31,17 @@ export function requireAuth(req, res, next) {
     if (typeof payload !== 'object' || typeof payload.sub !== 'string') {
       return res.status(401).json({ error: 'Your session is invalid. Sign in again.' });
     }
-    req.userId = payload.sub;
-    return next();
   } catch {
     return res.status(401).json({ error: 'Your session expired. Sign in again.' });
+  }
+
+  try {
+    const user = await db.prepare('SELECT status FROM users WHERE id = ?').get(payload.sub);
+    if (!user) return res.status(401).json({ error: 'Account not found. Sign in again.' });
+    if (user.status !== 'active') return res.status(403).json({ error: 'This account is inactive. Contact support for help.' });
+    req.userId = payload.sub;
+    return next();
+  } catch (error) {
+    return next(error);
   }
 }

@@ -18,6 +18,6 @@ export default {
     algorithm: 'HS256',
     audience: 'scanoffer-mobile',
     issuer: 'scanoffer-api',
-    expiresIn: '365d',
+    expiresIn: '7d',
   },
 };

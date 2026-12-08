@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
   },
   templateChip: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
@@ -246,8 +246,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   swatch: {
-    width: 34,
-    height: 34,
+    width: 48,
+    height: 48,
     borderRadius: 17,
     borderWidth: 2,
     borderColor: 'transparent',
@@ -260,7 +260,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.08 }],
   },
   input: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',

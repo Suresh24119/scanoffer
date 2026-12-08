@@ -1,6 +1,8 @@
+﻿import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,24 +12,27 @@ import {
 } from 'react-native';
 import Animated, { FadeInUp, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SymbolView } from 'expo-symbols';
 
+import { AnimatedProgressBar } from '@/features/home/components/AnimatedProgressBar';
 import { HomeWelcomeBanner } from '@/features/home/components/HomeWelcomeBanner';
 import { MetricCard } from '@/features/home/components/MetricCard';
 import { RecentQrList } from '@/features/home/components/RecentQrList';
 import { WeeklyActivityChart, type WeeklyBarItem } from '@/features/home/components/WeeklyActivityChart';
 import { useDashboard } from '@/features/home/hooks/useDashboard';
-import { toggleDashboardTask } from '@/services/api/dashboard';
-import { clearSessionToken, readSessionToken } from '@/services/auth/session';
-import { registerForPushNotificationsAsync } from '@/services/notifications/pushSetup';
-import { checkQrEligibility, SubscriptionEligibility } from '@/services/api/subscription';
+import { toggleDashboardTask } from '@/features/home/services/dashboardApi';
+import { getNotifications, markAllNotificationsRead } from '@/features/notifications/services/notificationsApi';
 import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSubscriptionModal';
+import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
+import { readSessionToken } from '@/services/auth/session';
+import { registerForPushNotificationsAsync } from '@/services/notifications/pushSetup';
 import { AppButton } from '@/shared/components/app-button';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
 import { QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
 import { extractErrorMessage } from '@/shared/utils/normalize';
+import type { NotificationItem } from '@/types/notifications';
+import type { SubscriptionEligibility } from '@/types/subscription';
 
 export default function HomeScreen() {
   const [selectedDay, setSelectedDay] = useState(6);
@@ -35,6 +40,8 @@ export default function HomeScreen() {
   const [checkingLimit, setCheckingLimit] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [limitData, setLimitData] = useState<SubscriptionEligibility | null>(null);
+  const [unreadNotifications, setUnreadNotifications] = useState<NotificationItem[]>([]);
+  const [showNotifPopup, setShowNotifPopup] = useState(false);
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
@@ -45,6 +52,13 @@ export default function HomeScreen() {
       } else {
         setHasToken(true);
         void registerForPushNotificationsAsync();
+        void getNotifications({ status: 'unread' })
+          .then((res) => {
+            const list = res?.notifications || [];
+            setUnreadNotifications(list);
+            if (list.length > 0) setShowNotifPopup(true);
+          })
+          .catch(() => {});
       }
     });
   }, []);
@@ -59,11 +73,6 @@ export default function HomeScreen() {
 
   const errorMsg = error ? extractErrorMessage(error, 'Could not refresh dashboard. Pull down or tap retry.') : '';
 
-  const handleSignOut = async () => {
-    await clearSessionToken();
-    router.replace('/login');
-  };
-
   const handleCreateQrPress = async () => {
     if (checkingLimit) return;
     try {
@@ -75,7 +84,8 @@ export default function HomeScreen() {
         return;
       }
       router.push('/create-qr');
-    } catch {
+    } catch (error: any) {
+      if (error?.response?.status === 401) return;
       router.push('/create-qr');
     } finally {
       setCheckingLimit(false);
@@ -125,6 +135,11 @@ export default function HomeScreen() {
   const usagePct = qrLimit > 0 ? Math.min(100, Math.round((qrUsed / qrLimit) * 100)) : 0;
   const unreadNotifs = dashboardData?.unreadNotifications ?? 0;
   const currentOffer = dashboardData?.currentOffer;
+  const currentOfferDiscount = currentOffer
+    ? currentOffer.discountType === 'fixed'
+      ? `â‚¹${currentOffer.discountValue} off`
+      : `${currentOffer.discountValue}% off`
+    : '';
   const tasks = dashboardData?.tasks || [];
   const doneTasksCount = tasks.filter((t) => t.isDone).length;
   const recentActivity = dashboardData?.recentActivity || [];
@@ -159,8 +174,8 @@ export default function HomeScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Notifications"
-              onPress={() => router.push('/notifications')}
-              style={styles.scanHeaderBtn}>
+              style={({ pressed }) => [styles.scanHeaderBtn, pressed && styles.pressed]}
+              onPress={() => router.push('/notifications')}>
               <SymbolView
                 name={({ ios: 'bell.fill', android: 'notifications', web: 'notifications' } as any)}
                 size={19}
@@ -175,8 +190,8 @@ export default function HomeScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Scan QR code"
-              onPress={() => router.push('/scanner')}
-              style={styles.scanHeaderBtn}>
+              style={({ pressed }) => [styles.scanHeaderBtn, pressed && styles.pressed]}
+              onPress={() => router.push('/scanner')}>
               <SymbolView
                 name={({ ios: 'qrcode.viewfinder', android: 'qr_code_scanner', web: 'qr_code_scanner' } as any)}
                 size={19}
@@ -185,16 +200,9 @@ export default function HomeScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Sign out"
-              onPress={handleSignOut}
-              style={styles.signOutBtn}>
-              <Text style={styles.signOutText}>Sign Out</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
               accessibilityLabel="Open profile"
-              onPress={() => router.push('/profile')}
-              style={styles.profileCircle}>
+              style={({ pressed }) => [styles.profileCircle, pressed && styles.pressed]}
+              onPress={() => router.push('/profile')}>
               <Text style={styles.profileInitial}>{(userName[0] || 'S').toUpperCase()}</Text>
             </Pressable>
           </View>
@@ -207,17 +215,17 @@ export default function HomeScreen() {
         />
 
         {errorMsg ? (
-          <Pressable accessibilityRole="button" onPress={() => refetch()} style={styles.errorBanner}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Retry loading the dashboard" onPress={() => refetch()} style={({ pressed }) => [styles.errorBanner, pressed && styles.pressed]}>
             <Text style={styles.errorBannerText}>{errorMsg}</Text>
           </Pressable>
         ) : null}
 
         <View style={styles.metricsGrid}>
           <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(40).duration(240)} style={styles.metricSlot}>
-            <MetricCard symbol="qrcode" androidSymbol="qr_code_2" value={metrics.totalScans} label="Total QR Scans" badge="Live" badgeTone="mint" />
+            <MetricCard symbol="qrcode" androidSymbol="qr_code_2" value={metrics.totalScans} label="Total QR Scans" />
           </Animated.View>
           <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(80).duration(240)} style={styles.metricSlot}>
-            <MetricCard symbol="qrcode.viewfinder" androidSymbol="qr_code_scanner" value={metrics.activeQrCodes} label="Active QR Codes" badge="Live" />
+            <MetricCard symbol="qrcode.viewfinder" androidSymbol="qr_code_scanner" value={metrics.activeQrCodes} label="Active QR Codes" />
           </Animated.View>
           <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(120).duration(240)} style={styles.metricSlot}>
             <MetricCard symbol="tag" androidSymbol="sell" value={metrics.activeOffers} label="Active Offers" />
@@ -231,12 +239,13 @@ export default function HomeScreen() {
           <AppButton
             label={checkingLimit ? 'Checking...' : '+ Create QR'}
             disabled={checkingLimit}
+            loading={checkingLimit}
             onPress={handleCreateQrPress}
             containerStyle={styles.halfBtn}
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Scan QR code"
+            accessibilityLabel="Scan a QR code"
             onPress={() => router.push('/scanner')}
             style={({ pressed }) => [styles.scanActionBtn, pressed && styles.pressed]}>
             <SymbolView
@@ -256,7 +265,7 @@ export default function HomeScreen() {
               One permanent Dynamic QR. Update offers, menus, or links anytime without reprinting.
             </Text>
             <AppButton
-              label="Create Free QR →"
+              label="Create Free QR â†’"
               onPress={() => { void handleCreateQrPress(); }}
             />
           </View>
@@ -269,8 +278,10 @@ export default function HomeScreen() {
               <Text style={styles.subPlanName}>{sub?.plan_name || planLabel} Plan</Text>
             </View>
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={qrRemaining === 0 ? 'Upgrade subscription' : 'Manage subscription'}
               onPress={() => router.push(qrRemaining === 0 ? '/plans' : '/manage-subscription')}
-              style={styles.subActionBtn}>
+              style={({ pressed }) => [styles.subActionBtn, pressed && styles.pressed]}>
               <Text style={styles.subActionText}>
                 {qrRemaining === 0 ? 'Upgrade' : 'Manage'}
               </Text>
@@ -280,46 +291,60 @@ export default function HomeScreen() {
             <Text style={styles.subUsageText}>QR Code Usage: {qrUsed} / {qrLimit}</Text>
             <Text style={styles.subRemText}>{qrRemaining} remaining</Text>
           </View>
-          <View style={styles.subTrack}>
-            <View style={[styles.subFill, { width: `${usagePct}%` }]} />
-          </View>
+          <AnimatedProgressBar
+            progress={usagePct / 100}
+            trackStyle={styles.subTrack}
+            fillStyle={styles.subFill}
+          />
         </View>
 
         <View style={styles.quickGrid}>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Create a new offer"
             onPress={() => router.push('/offers')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>🏷️</Text>
+            <Text style={styles.quickEmoji}>ðŸ·ï¸</Text>
             <Text style={styles.quickLabel}>New Offer</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Manage products"
             onPress={() => router.push('/products')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>🛍️</Text>
+            <Text style={styles.quickEmoji}>ðŸ›ï¸</Text>
             <Text style={styles.quickLabel}>Products</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Manage rewards"
             onPress={() => router.push('/loyalty')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>🎁</Text>
+            <Text style={styles.quickEmoji}>ðŸŽ</Text>
             <Text style={styles.quickLabel}>Rewards</Text>
           </Pressable>
           <Pressable
-            onPress={() => router.push('/plans')}
+            accessibilityRole="button"
+            accessibilityLabel="Manage discount coupons"
+            onPress={() => router.push('/coupons')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>⭐</Text>
-            <Text style={styles.quickLabel}>Plans</Text>
+            <Text style={styles.quickEmoji}>ðŸŽŸï¸</Text>
+            <Text style={styles.quickLabel}>Coupons</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View customers"
             onPress={() => router.push('/customers')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>👥</Text>
+            <Text style={styles.quickEmoji}>ðŸ‘¥</Text>
             <Text style={styles.quickLabel}>Customers</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View analytics reports"
             onPress={() => router.push('/analytics')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>📊</Text>
+            <Text style={styles.quickEmoji}>ðŸ“Š</Text>
             <Text style={styles.quickLabel}>Reports</Text>
           </Pressable>
         </View>
@@ -329,13 +354,15 @@ export default function HomeScreen() {
             <Text style={styles.offerKicker}>TODAY&apos;S SPECIAL OFFER</Text>
             <Text style={styles.offerHeadline}>
               {currentOffer
-                ? `${currentOffer.title} (${currentOffer.discountValue}%)`
-                : 'No active offer yet — create one!'}
+                ? `${currentOffer.title} (${currentOfferDiscount})`
+                : 'No active offer yet â€” create one!'}
             </Text>
           </View>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open offer management"
             onPress={() => router.push('/offers')}
-            style={styles.changeOfferBtn}>
+            style={({ pressed }) => [styles.changeOfferBtn, pressed && styles.pressed]}>
             <Text style={styles.changeOfferText}>
               {currentOffer ? 'Change Offer' : '+ Add Offer'}
             </Text>
@@ -350,20 +377,6 @@ export default function HomeScreen() {
 
         <RecentQrList items={recentCodes} />
 
-        {recentCodes.length === 0 ? (
-          <View style={styles.onboardingCard}>
-            <Text style={styles.onboardingTitle}>Create Your First QR</Text>
-            <Text style={styles.onboardingSub}>
-              One permanent QR code. Print once and update offers, menus, or links anytime.
-            </Text>
-            <AppButton
-              label="Create Free QR →"
-              onPress={handleCreateQrPress}
-              containerStyle={{ marginTop: 4 }}
-            />
-          </View>
-        ) : null}
-
         {tasks.length > 0 ? (
           <View style={styles.sectionBox}>
             <View style={styles.sectionHeaderRow}>
@@ -374,11 +387,14 @@ export default function HomeScreen() {
             </View>
             {tasks.map((task) => (
               <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: task.isDone }}
+                accessibilityLabel={task.title}
                 key={task.id}
                 onPress={() => void handleToggleTask(task.id, task.isDone)}
                 style={styles.taskRow}>
                 <View style={[styles.taskCheck, task.isDone && styles.taskCheckDone]}>
-                  <Text style={styles.taskCheckText}>{task.isDone ? '✓' : ''}</Text>
+                  <Text style={styles.taskCheckText}>{task.isDone ? 'âœ“' : ''}</Text>
                 </View>
                 <Text style={[styles.taskTitle, task.isDone && styles.taskTitleDone]}>
                   {task.title}
@@ -405,7 +421,7 @@ export default function HomeScreen() {
             <Text style={styles.sectionBoxTitle}>Recent Activity</Text>
             {recentActivity.map((act) => (
               <View key={act.id} style={styles.activityRow}>
-                <Text style={styles.activityTitle}>QR Scan • {act.title}</Text>
+                <Text style={styles.activityTitle}>QR Scan â€¢ {act.title}</Text>
                 <Text style={styles.activityTime}>
                   {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </Text>
@@ -429,6 +445,64 @@ export default function HomeScreen() {
           router.push('/plans');
         }}
       />
+
+      <Modal
+        visible={showNotifPopup && unreadNotifications.length > 0}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowNotifPopup(false)}
+      >
+        <View style={styles.notifModalBackdrop}>
+          <View style={styles.notifModalCard}>
+            <View style={styles.notifModalHeader}>
+              <Text style={styles.notifModalTitle}>
+                Notifications ({unreadNotifications.length})
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close notifications popup"
+                onPress={() => setShowNotifPopup(false)}
+                style={styles.notifCloseBtn}
+              >
+                <Text style={styles.notifCloseText}>✕</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 10 }}>
+              {unreadNotifications.slice(0, 5).map((item) => (
+                <View key={item.id} style={styles.notifItemCard}>
+                  <Text style={styles.notifItemTitle}>{item.title}</Text>
+                  <Text style={styles.notifItemBody}>{item.body}</Text>
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={styles.notifModalActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setShowNotifPopup(false);
+                  void markAllNotificationsRead().catch(() => {});
+                  setUnreadNotifications([]);
+                }}
+                style={styles.notifSecondaryBtn}
+              >
+                <Text style={styles.notifSecondaryBtnText}>Mark All Read</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setShowNotifPopup(false);
+                  router.push('/notifications');
+                }}
+                style={styles.notifPrimaryBtn}
+              >
+                <Text style={styles.notifPrimaryBtnText}>View All</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -437,37 +511,25 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#F9FAFB' },
   centered: { alignItems: 'center', justifyContent: 'center', gap: 14 },
   loadingText: { color: '#64748B', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
-  // DS §2.2 screen container: padH 12, gap 5 between sections
-  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 12, gap: 5 },
-  header: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 },
+  content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, gap: 8 },
+  header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 },
   headerBrand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // DS §6 logo box: radius 8
+  // DS Â§6 logo box: radius 8
   headerLogo: { width: 36, height: 36, borderRadius: 6, backgroundColor: '#FFF4EB', alignItems: 'center', justifyContent: 'center' },
-  // DS §8.1 header title 16-18px 700
+  // DS Â§8.1 header title 16-18px 700
   headerTitle: { color: '#0F172A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 17, fontWeight: '700' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  signOutBtn: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#DDE7ED',
-  },
-  signOutText: { color: '#64748B', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 11 },
-  profileCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#162D4A', alignItems: 'center', justifyContent: 'center' },
+  profileCircle: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#162D4A', alignItems: 'center', justifyContent: 'center' },
   profileInitial: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, fontWeight: '700' },
-  // DS §1.4 Error soft bg
-  errorBanner: { backgroundColor: '#FEF2F2', borderRadius: 8, borderWidth: 1, borderColor: '#FCA5A5', padding: 10 },
+  // DS Â§1.4 Error soft bg
+  errorBanner: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FEF2F2', borderRadius: 8, borderWidth: 1, borderColor: '#FCA5A5', padding: 10 },
   errorBannerText: { color: '#DC2626', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12, textAlign: 'center' },
-  // DS §2.3 grid gap 5
-  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   metricSlot: { width: '48%', flexGrow: 1, minWidth: 140 },
-  createButton: { minHeight: 44, borderRadius: 8 },
+  createButton: { minHeight: 48, borderRadius: 8 },
   scanHeaderBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: 6,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
@@ -482,12 +544,12 @@ const styles = StyleSheet.create({
   },
   halfBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 8,
   },
   scanActionBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -528,7 +590,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 12,
     gap: 8,
-    marginTop: 4,
+    marginTop: 0,
   },
   subTopRow: {
     flexDirection: 'row',
@@ -548,6 +610,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   subActionBtn: {
+    minWidth: 76,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: '#BEF264',
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -586,11 +652,14 @@ const styles = StyleSheet.create({
   },
   quickGrid: {
     flexDirection: 'row',
-    gap: 6,
-    marginTop: 4,
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 0,
   },
   quickItem: {
-    flex: 1,
+    width: '31%',
+    flexGrow: 1,
+    minHeight: 64,
     backgroundColor: '#FFFFFF',
     borderRadius: 8,
     borderWidth: 1,
@@ -615,7 +684,7 @@ const styles = StyleSheet.create({
     borderColor: '#F38C38',
     padding: 12,
     gap: 10,
-    marginTop: 4,
+    marginTop: 0,
   },
   offerKicker: {
     color: '#D16413',
@@ -630,6 +699,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   changeOfferBtn: {
+    minHeight: 48,
+    justifyContent: 'center',
     backgroundColor: '#162D4A',
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -668,7 +739,7 @@ const styles = StyleSheet.create({
     borderColor: '#DDE7ED',
     padding: 12,
     gap: 8,
-    marginTop: 4,
+    marginTop: 0,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -687,6 +758,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   taskRow: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -750,5 +822,89 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontFamily: 'PlusJakartaSans_400Regular',
     fontSize: 11,
+  },
+  notifModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  notifModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 18,
+    gap: 12,
+  },
+  notifModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  notifModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  notifCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notifCloseText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  notifItemCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  notifItemTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  notifItemBody: {
+    fontSize: 13,
+    color: '#475569',
+    lineHeight: 18,
+  },
+  notifModalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  notifSecondaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  notifSecondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  notifPrimaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#047857',
+  },
+  notifPrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

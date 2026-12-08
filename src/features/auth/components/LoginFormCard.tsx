@@ -34,16 +34,16 @@ export function LoginFormCard({
 
   return (
     <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(90).duration(320)} style={styles.card}>
-      <Text style={styles.fieldLabel}>Email Address</Text>
+      <Text style={styles.fieldLabel}>{usePassword ? 'Email or Phone' : 'Email Address'}</Text>
       <View style={styles.inputContainer}>
         <TextInput
-          accessibilityLabel="Email address"
+          accessibilityLabel={usePassword ? 'Email address or phone number' : 'Email address'}
           autoCapitalize="none"
-          autoComplete="email"
+          autoComplete={usePassword ? 'username' : 'email'}
           autoCorrect={false}
-          keyboardType="email-address"
+          keyboardType={usePassword ? 'default' : 'email-address'}
           onChangeText={onChangeEmailOrPhone}
-          placeholder="you@yourbusiness.com"
+          placeholder={usePassword ? 'you@business.com or +91 98765 43210' : 'you@yourbusiness.com'}
           placeholderTextColor="#707974"
           style={styles.textInput}
           value={emailOrPhone}

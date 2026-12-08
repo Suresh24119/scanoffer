@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
   },
   currentPlanBtn: {
-    minHeight: 44,
+    minHeight: 48,
     // DS §5.1 info badge style
     backgroundColor: '#EFF6FF',
     borderRadius: 6,
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   upgradeBtn: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 6,
   },
   upgradeBtnActive: {

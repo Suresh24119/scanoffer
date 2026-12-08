@@ -69,8 +69,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 6,
   },
   left: {
     flex: 1,
@@ -80,9 +80,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   backBtn: {
-    // DS §7.2 min 44×44
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: 6,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -117,8 +116,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   scanBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: 8,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -127,8 +126,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   profileCircle: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: 22,
     backgroundColor: '#162D4A',
     alignItems: 'center',

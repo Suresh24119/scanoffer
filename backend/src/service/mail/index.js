@@ -151,7 +151,7 @@ export async function sendInvoiceEmail({
 }) {
   if (!to) return { sent: false, reason: 'No recipient email.' };
   if (!transporter) {
-    Logger.info(`[SMTP] Invoice ${invoiceNumber} generated for ${to} (SMTP not configured).`);
+    Logger.info('[SMTP] Invoice generated (SMTP not configured).');
     return { sent: false, reason: 'SMTP not configured.' };
   }
 
@@ -189,10 +189,10 @@ export async function sendInvoiceEmail({
 
   try {
     await sendEmail({ to, subject, text, html });
-    Logger.info(`[SMTP] Invoice email #${invoiceNumber} delivered.`);
+    Logger.info('[SMTP] Invoice email delivered.');
     return { sent: true };
   } catch {
-    Logger.error(`[SMTP] Failed to deliver invoice email #${invoiceNumber}.`);
+    Logger.error('[SMTP] Invoice email delivery failed.');
     return { sent: false, reason: 'SMTP delivery failed.' };
   }
 }

@@ -12,8 +12,8 @@ export const getNearbyOffers = async (_req, res, _next, db) => {
     FROM offers o
     JOIN business_profiles b ON b.id = o.business_id
     WHERE o.status = 'active' AND b.status = 'active'
-      AND (o.start_date IS NULL OR o.start_date = '' OR date(o.start_date) <= date(?))
-      AND (o.end_date IS NULL OR o.end_date = '' OR date(o.end_date) >= date(?))
+      AND (o.start_date IS NULL OR o.start_date = '' OR substr(o.start_date, 1, 10) <= ?)
+      AND (o.end_date IS NULL OR o.end_date = '' OR substr(o.end_date, 1, 10) >= ?)
     ORDER BY o.created_at DESC
     LIMIT 30
   `).all(today, today);
@@ -45,8 +45,8 @@ export const getNearbyOffer = async (req, res, _next, db) => {
     LEFT JOIN qr_codes q ON q.id = o.qr_code_id AND q.business_id = o.business_id
       AND q.status = 'active' AND q.is_archived = 0
     WHERE o.id = ? AND o.status = 'active' AND b.status = 'active'
-      AND (o.start_date IS NULL OR o.start_date = '' OR date(o.start_date) <= date(?))
-      AND (o.end_date IS NULL OR o.end_date = '' OR date(o.end_date) >= date(?))
+      AND (o.start_date IS NULL OR o.start_date = '' OR substr(o.start_date, 1, 10) <= ?)
+      AND (o.end_date IS NULL OR o.end_date = '' OR substr(o.end_date, 1, 10) >= ?)
   `).get(offerId, today, today);
 
   if (!row) return res.status(404).json({ error: 'This offer is no longer available.' });

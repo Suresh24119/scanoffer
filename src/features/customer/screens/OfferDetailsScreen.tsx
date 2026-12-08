@@ -1,4 +1,4 @@
-import {
+﻿import {
   ActivityIndicator,
   Alert,
   Linking,
@@ -11,7 +11,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getPublicCustomerOffer } from '@/services/api/merchantModules';
+import { getPublicCustomerOffer } from '@/features/offers/services/merchantModulesApi';
 import { AppHeader } from '@/shared/components/app-header';
 import { ENV } from '@/shared/constants/env';
 import { useLocalSearchParams } from '@/shared/utils/navigation';
@@ -35,7 +35,7 @@ export default function OfferDetailsScreen() {
         {!offerId ? (
           <StateCard title="Offer not found" body="Go back to Explore and choose an available offer." />
         ) : offerQuery.isLoading ? (
-          <View style={styles.stateCard}><ActivityIndicator size="large" color="#365314" /><Text style={styles.body}>Loading offer details…</Text></View>
+          <View style={styles.stateCard}><ActivityIndicator size="large" color="#365314" /><Text style={styles.body}>Loading offer detailsâ€¦</Text></View>
         ) : offerQuery.isError || !offer ? (
           <Pressable accessibilityRole="button" onPress={() => void offerQuery.refetch()} style={styles.stateCard}>
             <Text style={styles.stateTitle}>This offer is unavailable</Text>
@@ -53,14 +53,14 @@ export default function OfferDetailsScreen() {
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>About this shop</Text>
               <Text style={styles.shopName}>{offer.businessName}</Text>
-              <Text style={styles.body}>{[offer.category, offer.location].filter(Boolean).join(' · ') || 'Local business'}</Text>
+              <Text style={styles.body}>{[offer.category, offer.location].filter(Boolean).join(' Â· ') || 'Local business'}</Text>
             </View>
 
             {(offer.minimumPurchase ?? 0) > 0 || (offer.maximumDiscount ?? 0) > 0 ? (
               <View style={styles.card}>
                 <Text style={styles.sectionTitle}>Offer conditions</Text>
-                {(offer.minimumPurchase ?? 0) > 0 ? <InfoRow label="Minimum purchase" value={`₹${Number(offer.minimumPurchase).toLocaleString('en-IN')}`} /> : null}
-                {(offer.maximumDiscount ?? 0) > 0 ? <InfoRow label="Maximum discount" value={`₹${Number(offer.maximumDiscount).toLocaleString('en-IN')}`} /> : null}
+                {(offer.minimumPurchase ?? 0) > 0 ? <InfoRow label="Minimum purchase" value={`â‚¹${Number(offer.minimumPurchase).toLocaleString('en-IN')}`} /> : null}
+                {(offer.maximumDiscount ?? 0) > 0 ? <InfoRow label="Maximum discount" value={`â‚¹${Number(offer.maximumDiscount).toLocaleString('en-IN')}`} /> : null}
               </View>
             ) : null}
 
@@ -69,7 +69,7 @@ export default function OfferDetailsScreen() {
             {offer.startDate || offer.endDate ? (
               <View style={styles.dateNote}>
                 <Text style={styles.dateTitle}>Offer dates</Text>
-                <Text style={styles.dateBody}>{formatDate(offer.startDate)}{offer.startDate && offer.endDate ? ' – ' : ''}{formatDate(offer.endDate)}</Text>
+                <Text style={styles.dateBody}>{formatDate(offer.startDate)}{offer.startDate && offer.endDate ? ' â€“ ' : ''}{formatDate(offer.endDate)}</Text>
               </View>
             ) : null}
 
@@ -103,7 +103,7 @@ function StateCard({ title, body }: { title: string; body: string }) {
 
 function formatDiscount(type: string, value: number) {
   if (type === 'bogo') return 'Buy 1 Get 1';
-  if (type === 'fixed' || type === 'flat') return `₹${Number(value || 0).toLocaleString('en-IN')} OFF`;
+  if (type === 'fixed' || type === 'flat') return `â‚¹${Number(value || 0).toLocaleString('en-IN')} OFF`;
   if (type === 'custom') return 'Special offer';
   return `${Number(value || 0)}% OFF`;
 }

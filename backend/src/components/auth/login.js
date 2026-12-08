@@ -21,6 +21,9 @@ export const controller = async (req, res, _next, db) => {
   if (!user || !passwordMatches) {
     return res.status(401).json({ error: 'Incorrect email/phone or password.' });
   }
+  if (user.status !== 'active') {
+    return res.status(403).json({ error: 'This account is inactive. Contact support for help.' });
+  }
 
   const business = await db.prepare('SELECT * FROM business_profiles WHERE user_id = ?').get(user.id);
   return res.json(authPayload(user, business));

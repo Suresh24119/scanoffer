@@ -38,7 +38,7 @@ export function useRequestSignup() {
       Toast.show({
         type: 'success',
         text1: 'Verification Code Sent',
-        text2: data?.message || 'Check your email or backend console for the 6-digit OTP.',
+        text2: data?.message || 'Check your email for the 6-digit verification code.',
       });
     },
     onError: (error) => {

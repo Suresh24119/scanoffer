@@ -1,8 +1,11 @@
 export interface ResolvedScanData {
-  qr_type: 'scanoffer_dynamic' | 'coupon' | 'external_url' | 'text';
+  qr_type: 'scanoffer_dynamic' | 'coupon' | 'loyalty_reward' | 'external_url' | 'text';
   qr_id?: string;
   public_id?: string | null;
   coupon_token?: string;
+  coupon_claim?: boolean;
+  reward_token?: string;
+  reward_claim?: boolean;
   content_type?: string;
   title?: string;
   status?: string;
@@ -37,4 +40,6 @@ export interface CouponVerificationData {
   used_count: number;
   can_redeem: boolean;
   expires_at: string | null;
+  claim_id?: string;
+  claim_token?: string;
 }

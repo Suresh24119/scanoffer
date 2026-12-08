@@ -1,21 +1,19 @@
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
 import { QrColors } from '@/shared/constants/theme';
 import { ProfileMenuSection } from './ProfileMenuSection';
 
 type Props = {
-  notificationsEnabled: boolean;
-  onToggleNotifications: (value: boolean) => void;
   language: 'English' | 'Hindi';
   onChangeLanguage: (lang: 'English' | 'Hindi') => void;
+  languageDisabled?: boolean;
 };
 
 export function PreferencesCard({
-  notificationsEnabled,
-  onToggleNotifications,
   language,
   onChangeLanguage,
+  languageDisabled = false,
 }: Props) {
   return (
     <ProfileMenuSection title="PREFERENCES">
@@ -28,16 +26,9 @@ export function PreferencesCard({
           />
         </View>
         <View style={styles.rowCopy}>
-          <Text style={styles.rowTitle}>Notification Alerts</Text>
-          <Text style={styles.rowSub}>Instant alerts for scans &amp; offer claims</Text>
+          <Text style={styles.rowTitle}>Push Notifications</Text>
+          <Text style={styles.rowSub}>Notifications are not configured in this prototype.</Text>
         </View>
-        <Switch
-          accessibilityLabel="Notification alerts"
-          value={notificationsEnabled}
-          onValueChange={onToggleNotifications}
-          trackColor={{ false: '#CBD5E1', true: QrColors.accent }}
-          thumbColor={notificationsEnabled ? QrColors.green : '#F8FAFC'}
-        />
       </View>
 
       <View style={styles.rowDivider} />
@@ -57,6 +48,7 @@ export function PreferencesCard({
         <View style={styles.langPills}>
           <Pressable
             accessibilityRole="button"
+            disabled={languageDisabled}
             accessibilityState={{ selected: language === 'English' }}
             onPress={() => onChangeLanguage('English')}
             style={[styles.langChip, language === 'English' && styles.langChipActive]}>
@@ -64,6 +56,7 @@ export function PreferencesCard({
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            disabled={languageDisabled}
             accessibilityState={{ selected: language === 'Hindi' }}
             onPress={() => onChangeLanguage('Hindi')}
             style={[styles.langChip, language === 'Hindi' && styles.langChipActive]}>
@@ -105,7 +98,7 @@ const styles = StyleSheet.create({
     padding: 3,
   },
   langChip: {
-    minHeight: 34,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 5,

@@ -1,10 +1,5 @@
-import {
-  CommonActions,
-  createNavigationContainerRef,
-  useRoute,
-} from '@react-navigation/native';
-
-export const navigationRef = createNavigationContainerRef<any>();
+import { StackActions, useRoute } from '@react-navigation/native';
+import { navigationRef } from '@/navigation/AppNavigator';
 
 type RouteTarget =
   | string
@@ -13,117 +8,140 @@ type RouteTarget =
       params?: Record<string, any>;
     };
 
-const PATH_TO_SCREEN: Record<string, { name: string; isTab?: boolean }> = {
-  '/': { name: 'Splash' },
-  '/login': { name: 'Login' },
-  '/signup': { name: 'Signup' },
-  '/otp': { name: 'Otp' },
-  '/home': { name: 'Home', isTab: true },
-  '/my-qr': { name: 'MyQR', isTab: true },
-  '/analytics': { name: 'Analytics', isTab: true },
-  '/profile': { name: 'Profile', isTab: true },
-  '/create-qr': { name: 'CreateQR' },
-  '/qr-details': { name: 'QrDetails' },
-  '/edit-qr': { name: 'EditQR' },
-  '/qr-history': { name: 'QrHistory' },
-  '/qr-studio': { name: 'QrCustomizationStudio' },
-  '/qr-success': { name: 'QrSuccess' },
-  '/offer-setup': { name: 'OfferSetup' },
-  '/website-links': { name: 'WebsiteLinksSetup' },
-  '/pdf-image-setup': { name: 'PdfImageSetup' },
-  '/whatsapp-setup': { name: 'WhatsAppSetup' },
-  '/digital-menu': { name: 'DigitalMenuBuilder' },
-  '/plans': { name: 'Plans' },
-  '/business-profile': { name: 'BusinessProfile' },
-  '/scanner': { name: 'ScanQR' },
-  '/offers': { name: 'OffersCoupons' },
-  '/products': { name: 'Products' },
-  '/products/create': { name: 'ProductEditor' },
-  '/products/categories': { name: 'ProductCategories' },
-  '/products/inventory': { name: 'ProductInventory' },
-  '/products/import': { name: 'ProductImport' },
-  '/products/analytics': { name: 'ProductAnalytics' },
-  '/products/catalogues': { name: 'ProductCatalogues' },
-  '/loyalty': { name: 'Loyalty' },
-  '/notifications': { name: 'Notifications' },
-  '/customers': { name: 'CustomerEnquiries' },
-  '/explore': { name: 'Explore' },
-  '/offer-details': { name: 'OfferDetails' },
-  '/payment-history': { name: 'PaymentHistory' },
-  '/checkout': { name: 'Checkout' },
-  '/payment-processing': { name: 'PaymentProcessing' },
-  '/payment-success': { name: 'PaymentSuccess' },
-  '/manage-subscription': { name: 'ManageSubscription' },
-  '/payment-status': { name: 'PaymentStatus' },
-  '/invoice-details': { name: 'InvoiceDetails' },
+const TAB_ROUTES: Record<string, string> = {
+  '/home': 'Home',
+  '/my-qr': 'MyQr',
+  '/scanner': 'Scanner',
+  '/analytics': 'Analytics',
+  '/profile': 'Profile',
 };
 
-function resolveTarget(target: RouteTarget) {
-  const pathname = typeof target === 'string' ? target : target.pathname;
-  const baseParams = typeof target === 'string' ? undefined : target.params;
+const STATIC_ROUTES: Record<string, string> = {
+  '/': 'Splash',
+  '/onboarding': 'Onboarding',
+  '/login': 'Login',
+  '/otp': 'Otp',
+  '/signup': 'Signup',
+  '/create-qr': 'CreateQr',
+  '/edit-qr': 'EditQr',
+  '/qr-details': 'QrDetails',
+  '/qr-history': 'QrHistory',
+  '/qr-studio': 'QrStudio',
+  '/qr-success': 'QrSuccess',
+  '/pdf-image-setup': 'PdfImageSetup',
+  '/website-links': 'WebsiteLinks',
+  '/whatsapp-setup': 'WhatsAppSetup',
+  '/public-landing-preview': 'PublicLandingPreview',
+  '/PublicLandingPreview': 'PublicLandingPreview',
+  '/digital-menu': 'DigitalMenu',
+  '/products': 'Products',
+  '/products/create': 'ProductEditor',
+  '/products/catalogues': 'ProductCatalogues',
+  '/products/categories': 'ProductCategories',
+  '/products/inventory': 'ProductInventory',
+  '/products/import': 'ProductImport',
+  '/products/analytics': 'ProductAnalytics',
+  '/offers-coupons': 'OffersCoupons',
+  '/offers': 'OffersCoupons',
+  '/coupons': 'Coupons',
+  '/offer-setup': 'OfferSetup',
+  '/loyalty': 'Loyalty',
+  '/customers-crm': 'CustomersCrm',
+  '/CustomersCRM': 'CustomersCrm',
+  '/customers': 'CustomerEnquiries',
+  '/customer-rewards': 'CustomerRewards',
+  '/explore': 'Explore',
+  '/offer-details': 'OfferDetails',
+  '/plans': 'Plans',
+  '/checkout': 'Checkout',
+  '/manage-subscription': 'ManageSubscription',
+  '/payment-processing': 'PaymentProcessing',
+  '/payment-success': 'PaymentSuccess',
+  '/payment-status': 'PaymentStatus',
+  '/payment-history': 'PaymentHistory',
+  '/invoice-details': 'InvoiceDetails',
+  '/business-profile': 'BusinessProfile',
+  '/notifications': 'Notifications',
+};
 
-  if (pathname === '/payment-failed') {
-    return { mapping: { name: 'PaymentStatus' }, params: { ...baseParams, status: 'failed' } };
-  }
-  if (pathname === '/payment-pending') {
-    return { mapping: { name: 'PaymentStatus' }, params: { ...baseParams, status: 'pending' } };
+function parseTarget(target: RouteTarget): { screen: string; params?: Record<string, any> } {
+  const rawPath = typeof target === 'string' ? target : target.pathname;
+  const [pathname, queryString] = rawPath.split('?');
+  const mergedParams: Record<string, any> = {
+    ...(typeof target === 'string' ? {} : target.params),
+  };
+
+  if (queryString) {
+    for (const part of queryString.split('&')) {
+      const [k, v] = part.split('=');
+      if (k) mergedParams[decodeURIComponent(k)] = v ? decodeURIComponent(v) : '';
+    }
   }
 
-  const catMatch = /^\/products\/catalogues\/([^/]+)$/.exec(pathname);
-  if (catMatch) {
-    return { mapping: { name: 'ProductCatalogues' }, params: { ...baseParams, id: catMatch[1] } };
+  if (TAB_ROUTES[pathname]) {
+    return {
+      screen: 'MainTabs',
+      params: { screen: TAB_ROUTES[pathname], params: mergedParams },
+    };
   }
 
-  const prodEditMatch = /^\/products\/([^/]+)\/edit$/.exec(pathname);
+  if (pathname === '/payment-failed' || pathname === '/payment-pending') {
+    return {
+      screen: 'PaymentStatus',
+      params: { ...mergedParams, status: pathname === '/payment-failed' ? 'failed' : 'pending' },
+    };
+  }
+
+  if (STATIC_ROUTES[pathname]) {
+    return { screen: STATIC_ROUTES[pathname], params: mergedParams };
+  }
+
+  // Dynamic routes
+  const qrEditMatch = pathname.match(/^\/qr\/edit\/([^/]+)$/);
+  if (qrEditMatch) {
+    return { screen: 'EditQr', params: { ...mergedParams, id: decodeURIComponent(qrEditMatch[1]) } };
+  }
+  const qrMatch = pathname.match(/^\/qr\/([^/]+)$/);
+  if (qrMatch) {
+    return { screen: 'QrDetails', params: { ...mergedParams, id: decodeURIComponent(qrMatch[1]) } };
+  }
+  const prodCatMatch = pathname.match(/^\/products\/catalogues\/([^/]+)$/);
+  if (prodCatMatch) {
+    return { screen: 'ProductCatalogues', params: { ...mergedParams, id: decodeURIComponent(prodCatMatch[1]) } };
+  }
+  const prodEditMatch = pathname.match(/^\/products\/([^/]+)\/edit$/);
   if (prodEditMatch) {
-    return { mapping: { name: 'ProductEditor' }, params: { ...baseParams, id: prodEditMatch[1] } };
+    return { screen: 'ProductEditor', params: { ...mergedParams, id: decodeURIComponent(prodEditMatch[1]) } };
   }
-
-  const prodVariantsMatch = /^\/products\/([^/]+)\/variants$/.exec(pathname);
-  if (prodVariantsMatch) {
-    return { mapping: { name: 'ProductVariants' }, params: { ...baseParams, id: prodVariantsMatch[1] } };
+  const prodVarMatch = pathname.match(/^\/products\/([^/]+)\/variants$/);
+  if (prodVarMatch) {
+    return { screen: 'ProductVariants', params: { ...mergedParams, id: decodeURIComponent(prodVarMatch[1]) } };
   }
-
-  if (PATH_TO_SCREEN[pathname]) {
-    return { mapping: PATH_TO_SCREEN[pathname], params: baseParams };
-  }
-
-  const prodDetailMatch = /^\/products\/([^/]+)$/.exec(pathname);
+  const prodDetailMatch = pathname.match(/^\/products\/([^/]+)$/);
   if (prodDetailMatch) {
-    return { mapping: { name: 'ProductDetail' }, params: { ...baseParams, id: prodDetailMatch[1] } };
+    return { screen: 'ProductDetail', params: { ...mergedParams, id: decodeURIComponent(prodDetailMatch[1]) } };
   }
 
-  return { mapping: { name: 'Home', isTab: true }, params: baseParams };
+  return { screen: 'MainTabs', params: { screen: 'Home' } };
 }
 
 export const router = {
   push(target: RouteTarget) {
     if (!navigationRef.isReady()) return;
-    const { mapping, params } = resolveTarget(target);
-    if (mapping.isTab) {
-      navigationRef.navigate('MainTabs', { screen: mapping.name, params });
-    } else {
-      navigationRef.navigate(mapping.name, params);
-    }
+    const { screen, params } = parseTarget(target);
+    (navigationRef.navigate as (name: string, params?: Record<string, any>) => void)(screen, params);
   },
   replace(target: RouteTarget) {
     if (!navigationRef.isReady()) return;
-    const { mapping, params } = resolveTarget(target);
-    if (mapping.isTab) {
-      navigationRef.dispatch(
-        CommonActions.reset({
-          index: 0,
-          routes: [{ name: 'MainTabs', params: { screen: mapping.name, params } }],
-        })
-      );
-    } else {
-      navigationRef.dispatch(
-        CommonActions.reset({
-          index: 0,
-          routes: [{ name: mapping.name, params }],
-        })
-      );
+    const { screen, params } = parseTarget(target);
+    if (screen === 'MainTabs') {
+      navigationRef.reset({
+        index: 0,
+        routes: [{ name: screen, params }],
+      });
+      return;
     }
+    navigationRef.dispatch(StackActions.replace(screen, params));
   },
   back() {
     if (navigationRef.isReady() && navigationRef.canGoBack()) {
@@ -133,6 +151,6 @@ export const router = {
 };
 
 export function useLocalSearchParams<T extends Record<string, any> = Record<string, any>>(): T {
-  const route = useRoute<any>();
-  return (route.params || {}) as T;
+  const route = useRoute();
+  return ((route.params as T) || ({} as T));
 }

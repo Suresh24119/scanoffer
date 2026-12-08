@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 
-import { getBusinessProfile, updateBusinessProfile } from '@/services/api/business';
+import { getBusinessProfile, updateBusinessProfile } from '@/features/profile/services/businessApi';
 import { BusinessProfileResponse, UpdateBusinessProfilePayload } from '@/features/auth/types';
 import { dashboardKeys } from '@/features/home/hooks/useDashboard';
 import { extractErrorMessage } from '@/shared/utils/normalize';

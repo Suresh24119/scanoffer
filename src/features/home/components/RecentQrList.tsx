@@ -17,7 +17,7 @@ export function RecentQrList({ items }: Props) {
     <>
       <View style={styles.sectionHeading}>
         <Text style={styles.sectionTitle}>Recent QR Codes</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/my-qr')} style={styles.seeAllBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="See all QR codes" onPress={() => router.push('/my-qr')} style={styles.seeAllBtn}>
           <Text style={styles.seeAllText}>See all</Text>
         </Pressable>
       </View>
@@ -29,7 +29,9 @@ export function RecentQrList({ items }: Props) {
             return (
               <Animated.View
                 key={item.id || item.title + index}
-                entering={reduceMotion ? undefined : FadeInUp.delay(250 + index * 55).duration(250)}>
+                entering={reduceMotion || index >= 4
+                  ? undefined
+                  : FadeInUp.delay(250 + index * 55).duration(250)}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Open QR details for ${item.title}`}
@@ -78,13 +80,13 @@ const styles = StyleSheet.create({
   // DS §8.2 Section Header
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 },
   sectionTitle: { color: '#0F172A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14, fontWeight: '700' },
-  seeAllBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
+  seeAllBtn: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
   seeAllText: { color: '#E87722', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   // DS §2.3 item gap = 5px
-  recentList: { gap: 5 },
+  recentList: { gap: 8 },
   // DS §3.2 Compact Card
   recentRow: {
-    minHeight: 60,
+    minHeight: 64,
     backgroundColor: '#FFFFFF',
     borderRadius: 8,
     borderWidth: 1,

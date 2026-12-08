@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -34,9 +34,10 @@ export default function OtpScreen() {
   const reduceMotion = useReducedMotion();
 
   const [otp, setOtp] = useState('');
-  const [timer, setTimer] = useState(45);
+  const [timer, setTimer] = useState(60);
   const [notice, setNotice] = useState('');
   const [errorNotice, setErrorNotice] = useState('');
+  const verifyInFlight = useRef(false);
 
   const verifyMutation = useVerifyOtp();
   const sendOtpMutation = useSendOtp();
@@ -51,11 +52,18 @@ export default function OtpScreen() {
 
   const handleVerify = async (codeToVerify?: string) => {
     const code = (codeToVerify ?? otp).trim();
-    if (code.length < 6) {
+    if (verifyInFlight.current || loading) return;
+    if (!/^[0-9]{6}$/.test(code)) {
       setErrorNotice('Enter all 6 digits of your verification code.');
       return;
     }
+    if (!email) {
+      setErrorNotice('Open this screen from login or signup to verify your email.');
+      router.replace('/login');
+      return;
+    }
 
+    verifyInFlight.current = true;
     try {
       setErrorNotice('');
       const payload = await verifyMutation.mutateAsync({
@@ -72,15 +80,17 @@ export default function OtpScreen() {
       }
     } catch (err) {
       setErrorNotice(extractErrorMessage(err, 'Verification failed. Please check the code and try again.'));
+    } finally {
+      verifyInFlight.current = false;
     }
   };
 
   const handleResend = async () => {
-    if (timer > 0 || resending) return;
+    if (timer > 0 || resending || !email) return;
     try {
       setErrorNotice('');
       await sendOtpMutation.mutateAsync({ email, type });
-      setTimer(45);
+      setTimer(60);
       setNotice('A fresh verification code has been sent to your email.');
     } catch (err) {
       setErrorNotice(extractErrorMessage(err, 'Could not resend code. Try again later.'));
@@ -91,8 +101,8 @@ export default function OtpScreen() {
     const cleaned = text.replace(/\D/g, '').slice(0, 6);
     setOtp(cleaned);
     setErrorNotice('');
-    if (cleaned.length === 6) {
-      handleVerify(cleaned);
+    if (cleaned.length === 6 && !verifyInFlight.current) {
+      void handleVerify(cleaned);
     }
   };
 
@@ -173,7 +183,7 @@ export default function OtpScreen() {
 
         <View style={styles.helpBox}>
           <Text style={styles.helpText}>
-            Didn&apos;t receive the email? Check your spam folder or look at the backend terminal console for the verification code.
+            Didn&apos;t receive the email? Check your spam folder or request a new code when the timer ends.
           </Text>
         </View>
       </ScrollView>

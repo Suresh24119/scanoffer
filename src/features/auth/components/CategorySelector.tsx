@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   categoryChip: {
-    minHeight: 36,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,

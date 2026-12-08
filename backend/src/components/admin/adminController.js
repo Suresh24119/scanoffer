@@ -1,9 +1,34 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import env from '../../config/env.js';
-import { cleanString } from '../../utils/helpers.js';
+import { cleanString, parseBoolean } from '../../utils/helpers.js';
 import { PLANS } from '../../config/plans.js';
 import { hashAdminPassword, signAdminToken, verifyAdminPassword } from './adminAuth.js';
 import { sendInvoiceEmail } from '../../service/mail/index.js';
+import { sendExpoPushNotification } from '../../service/pushNotification/index.js';
+
+async function notifyUserWithPush(db, userId, { title, body, data = {} }) {
+  if (!userId) return;
+  const nowIso = new Date().toISOString();
+  const notificationId = randomUUID();
+  await db.prepare(`
+    INSERT INTO notifications (id, user_id, title, body, data, is_read, sent_at)
+    VALUES (?, ?, ?, ?, ?, 0, ?)
+  `).run(notificationId, userId, title, body, JSON.stringify({ ...data, sentAt: nowIso }), nowIso).catch(() => {});
+
+  try {
+    const tokenRows = await db.prepare('SELECT expo_push_token FROM push_tokens WHERE user_id = ?').all(userId);
+    const tokens = tokenRows.map((r) => r.expo_push_token).filter(Boolean);
+    if (tokens.length > 0) {
+      await sendExpoPushNotification(tokens, {
+        title,
+        body,
+        data: { ...data, notificationId, sentAt: nowIso },
+      });
+    }
+  } catch {
+    // Non-blocking push delivery
+  }
+}
 
 const DEFAULT_FEATURE_FLAGS = [
   { key: 'dynamic_qr', label: 'Dynamic QR Creation', enabled: true },
@@ -15,6 +40,12 @@ const DEFAULT_FEATURE_FLAGS = [
   { key: 'advanced_analytics', label: 'Advanced Analytics', enabled: true },
   { key: 'bulk_product_import', label: 'Bulk Product Import', enabled: true },
 ];
+
+function constantTimeStringMatches(provided, expected) {
+  const providedBytes = Buffer.from(String(provided || ''), 'utf8');
+  const expectedBytes = Buffer.from(String(expected || ''), 'utf8');
+  return expectedBytes.length > 0 && providedBytes.length === expectedBytes.length && timingSafeEqual(providedBytes, expectedBytes);
+}
 
 async function recordAudit(db, adminId, action, resourceType, resourceId, reason = '') {
   await db.prepare(`
@@ -59,22 +90,39 @@ export const getAdminAuthStatus = async (_req, res, _next, db) => {
 
 export const setupInitialAdmin = async (req, res, _next, db) => {
   await ensureDefaultAdminFromEnv(db);
-  const row = await db.prepare('SELECT COUNT(*) AS count FROM admin_users').get();
-  if (Number(row?.count || 0) > 0) {
-    return res.status(409).json({ success: false, error: 'Super Admin account already exists. Please log in.' });
+  if (env.nodeEnv === 'production') {
+    if (!env.adminSetupToken) {
+      return res.status(503).json({ success: false, code: 'ADMIN_SETUP_DISABLED', error: 'Set ADMIN_SETUP_TOKEN before using initial admin setup in production.' });
+    }
+    if (!constantTimeStringMatches(req.get('x-admin-setup-token'), env.adminSetupToken)) {
+      return res.status(403).json({ success: false, code: 'ADMIN_SETUP_TOKEN_INVALID', error: 'A valid setup token is required.' });
+    }
   }
   const fullName = cleanString(req.body?.full_name || 'Super Admin', 120);
   const email = cleanString(req.body?.email, 160).toLowerCase();
   const password = String(req.body?.password || '');
-  if (!email || password.length < 8) {
-    return res.status(400).json({ success: false, error: 'Valid email and password (8+ chars) are required.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || Buffer.byteLength(password, 'utf8') > 1024) {
+    return res.status(400).json({ success: false, error: 'Valid email and password (8–1024 bytes) are required.' });
   }
   const id = randomUUID();
   const now = new Date().toISOString();
-  await db.prepare(`
-    INSERT INTO admin_users (id, full_name, email, password_hash, role_key, status, last_login_at, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'super_admin', 'active', ?, ?, ?)
-  `).run(id, fullName, email, hashAdminPassword(password), now, now, now);
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+    if (db.isPostgres) await db.exec('LOCK TABLE admin_users IN EXCLUSIVE MODE');
+    const row = await db.prepare('SELECT COUNT(*) AS count FROM admin_users').get();
+    if (Number(row?.count || 0) > 0) {
+      await db.exec('ROLLBACK');
+      return res.status(409).json({ success: false, error: 'Super Admin account already exists. Please log in.' });
+    }
+    await db.prepare(`
+      INSERT INTO admin_users (id, full_name, email, password_hash, role_key, status, last_login_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'super_admin', 'active', ?, ?, ?)
+    `).run(id, fullName, email, hashAdminPassword(password), now, now, now);
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK');
+    throw error;
+  }
 
   const token = signAdminToken({ id, role_key: 'super_admin' });
   return res.status(201).json({
@@ -92,7 +140,7 @@ export const adminLogin = async (req, res, _next, db) => {
     160,
   ).toLowerCase();
   const password = String(req.body?.password || '');
-  if (!rawIdentifier || !password) {
+  if (!rawIdentifier || !password || Buffer.byteLength(password, 'utf8') > 1024) {
     return res.status(400).json({ success: false, error: 'Email or username and password are required.' });
   }
 
@@ -105,7 +153,7 @@ export const adminLogin = async (req, res, _next, db) => {
     envEmail &&
     env.adminPassword &&
     lookupEmail === envEmail &&
-    password === String(env.adminPassword),
+    constantTimeStringMatches(password, env.adminPassword),
   );
 
   if (!admin) {
@@ -307,17 +355,11 @@ export const blockQr = async (req, res, _next, db) => {
   `).run(randomUUID(), qr.id, reason, req.adminId, now, now);
 
   if (qr.userId) {
-    await db.prepare(`
-      INSERT INTO notifications (id, user_id, title, body, data, is_read, sent_at)
-      VALUES (?, ?, ?, ?, ?, 0, ?)
-    `).run(
-      randomUUID(),
-      qr.userId,
-      'QR Code Blocked — Action Required',
-      `Your QR code "${qr.title}" was blocked: ${reason}. Please update your plan to restore it.`,
-      JSON.stringify({ qrId: qr.id, type: 'qr_blocked' }),
-      now,
-    ).catch(() => {});
+    await notifyUserWithPush(db, qr.userId, {
+      title: 'QR Code Blocked — Action Required',
+      body: `Your QR code "${qr.title}" was blocked: ${reason}. Please update your plan to restore it.`,
+      data: { qrId: qr.id, type: 'qr_blocked' },
+    });
   }
 
   await recordAudit(db, req.adminId, 'qr.blocked', 'qr_code', qr.id, reason);
@@ -532,7 +574,9 @@ export const listPlatformProducts = async (req, res, _next, db) => {
 export const toggleProductAvailability = async (req, res, _next, db) => {
   const product = await db.prepare('SELECT id, is_available FROM products WHERE id = ?').get(req.params.id);
   if (!product) return res.status(404).json({ success: false, error: 'Product not found.' });
-  const nextVal = req.body?.is_available !== undefined ? Boolean(req.body.is_available) : !Boolean(product.is_available);
+  const nextVal = req.body?.is_available !== undefined
+    ? parseBoolean(req.body.is_available, Boolean(product.is_available))
+    : !Boolean(product.is_available);
   await db.prepare('UPDATE products SET is_available = ? WHERE id = ?').run(nextVal ? 1 : 0, product.id);
   await recordAudit(db, req.adminId, nextVal ? 'product.enabled' : 'product.disabled', 'product', product.id);
   return res.json({ success: true, data: { id: product.id, isAvailable: nextVal } });
@@ -645,7 +689,9 @@ export const listFeatureFlags = async (_req, res, _next, db) => {
 export const toggleFeatureFlag = async (req, res, _next, db) => {
   const flag = await db.prepare('SELECT * FROM platform_feature_flags WHERE id = ?').get(req.params.id);
   if (!flag) return res.status(404).json({ success: false, error: 'Feature flag not found.' });
-  const nextEnabled = req.body?.is_enabled !== undefined ? Boolean(req.body.is_enabled) : !Boolean(flag.is_enabled);
+  const nextEnabled = req.body?.is_enabled !== undefined
+    ? parseBoolean(req.body.is_enabled, Boolean(flag.is_enabled))
+    : !Boolean(flag.is_enabled);
   const nextVersion = Number(flag.version || 1) + 1;
   await db.prepare('UPDATE platform_feature_flags SET is_enabled = ?, version = ?, updated_by = ?, updated_at = ? WHERE id = ?')
     .run(nextEnabled ? 1 : 0, nextVersion, req.adminId, new Date().toISOString(), flag.id);
@@ -1116,7 +1162,9 @@ export const toggleRootPlatformType = async (req, res, _next, db) => {
   }
   const item = await db.prepare('SELECT id, is_active FROM root_platform_types WHERE id = ?').get(req.params.id);
   if (!item) return res.status(404).json({ success: false, error: 'Platform type not found.' });
-  const nextActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : !Boolean(item.is_active);
+  const nextActive = req.body?.isActive !== undefined
+    ? parseBoolean(req.body.isActive, Boolean(item.is_active))
+    : !Boolean(item.is_active);
   await db.prepare('UPDATE root_platform_types SET is_active = ? WHERE id = ?').run(nextActive ? 1 : 0, item.id);
   await recordAudit(db, req.adminId, 'root_type.toggled', 'root_platform_type', item.id, `active=${nextActive}`);
   return res.json({ success: true, data: { id: item.id, isActive: nextActive } });
@@ -1170,17 +1218,11 @@ async function autoBlockExpiredPlanQrs(db, actorId = 'system') {
       blockedCount += 1;
     }
 
-    await db.prepare(`
-      INSERT INTO notifications (id, user_id, title, body, data, is_read, sent_at)
-      VALUES (?, ?, ?, ?, ?, 0, ?)
-    `).run(
-      randomUUID(),
-      sub.userId,
-      'Plan Expired — QR Codes Auto-Blocked',
-      `Your ${sub.planId} plan expired over 10 days ago, so ${qrs.length} QR code(s) were automatically blocked. Upgrade your plan to reactivate them.`,
-      JSON.stringify({ type: 'plan_expired_auto_block', count: qrs.length }),
-      nowIso,
-    ).catch(() => {});
+    await notifyUserWithPush(db, sub.userId, {
+      title: 'Plan Expired — QR Codes Auto-Blocked',
+      body: `Your ${sub.planId} plan expired over 10 days ago, so ${qrs.length} QR code(s) were automatically blocked. Upgrade your plan to reactivate them.`,
+      data: { type: 'plan_expired_auto_block', count: qrs.length },
+    });
   }
 
   return blockedCount;
@@ -1254,6 +1296,12 @@ export const triggerAutoBlockExpired = async (req, res, _next, db) => {
 };
 
 export const demoActivatePlan = async (req, res, _next, db) => {
+  if (env.nodeEnv === 'production') {
+    return res.status(404).json({ success: false, code: 'DEMO_FEATURE_DISABLED', error: 'Demo plan activation is disabled in production.' });
+  }
+  if (req.adminRole !== 'super_admin') {
+    return res.status(403).json({ success: false, error: 'Root Super Admin access required.' });
+  }
   const userId = cleanString(req.body?.userId, 80);
   const customerEmail = cleanString(req.body?.customerEmail, 160).toLowerCase();
   const planId = cleanString(req.body?.planId, 40).toLowerCase();
@@ -1333,17 +1381,11 @@ export const demoActivatePlan = async (req, res, _next, db) => {
     paymentId: providerPaymentId,
   }).catch(() => ({ sent: false }));
 
-  await db.prepare(`
-    INSERT INTO notifications (id, user_id, title, body, data, is_read, sent_at)
-    VALUES (?, ?, ?, ?, ?, 0, ?)
-  `).run(
-    randomUUID(),
-    user.id,
-    `${plan.name} Plan Activated`,
-    `Your ${plan.name} (${billingCycle}) plan is now active until ${new Date(expiresIso).toLocaleDateString()}. Invoice #${invoiceNumber}.`,
-    JSON.stringify({ type: 'plan_activated', planId: plan.id, paymentId, invoiceNumber }),
-    nowIso,
-  ).catch(() => {});
+  await notifyUserWithPush(db, user.id, {
+    title: `${plan.name} Plan Activated`,
+    body: `Your ${plan.name} (${billingCycle}) plan is now active until ${new Date(expiresIso).toLocaleDateString()}. Invoice #${invoiceNumber}.`,
+    data: { type: 'plan_activated', planId: plan.id, paymentId, invoiceNumber },
+  });
 
   await recordAudit(db, req.adminId, 'plan.demo_activated', 'subscription', user.id, `${plan.id} (${billingCycle}) ₹${amountInr}`);
 

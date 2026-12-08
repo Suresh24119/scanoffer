@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   },
   urlBox: {
     width: '100%',
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',

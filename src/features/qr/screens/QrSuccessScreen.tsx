@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+﻿import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -20,7 +20,8 @@ import Toast from 'react-native-toast-message';
 import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSubscriptionModal';
 import { PrintDecalModal } from '@/features/qr/components/PrintDecalModal';
 import { useQrDetail } from '@/features/qr/hooks/useQr';
-import { checkQrEligibility, SubscriptionEligibility } from '@/services/api/subscription';
+import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { ENV } from '@/shared/constants/env';
@@ -129,7 +130,8 @@ export default function QrSuccessScreen() {
         return;
       }
       router.replace('/create-qr');
-    } catch {
+    } catch (error: any) {
+      if (error?.response?.status === 401) return;
       router.replace('/create-qr');
     }
   };
@@ -167,7 +169,7 @@ export default function QrSuccessScreen() {
           entering={reduceMotion ? undefined : ZoomIn.duration(280)}
           style={styles.heroCard}>
           <View style={styles.checkCircle}>
-            <Text style={styles.checkMark}>✓</Text>
+            <Text style={styles.checkMark}>âœ“</Text>
           </View>
           <Text style={styles.heroTitle}>QR Created Successfully!</Text>
           <Text style={styles.heroSub}>Your permanent Dynamic QR Code is ready to use.</Text>
@@ -202,7 +204,7 @@ export default function QrSuccessScreen() {
 
           <Text style={styles.qrTitle}>{qr.title}</Text>
           <Text style={styles.qrSubMeta}>
-            {qr.isDynamic ? 'Dynamic QR' : 'Static QR'} · {qr.contentType} · ID: {qr.slug}
+            {qr.isDynamic ? 'Dynamic QR' : 'Static QR'} Â· {qr.contentType} Â· ID: {qr.slug}
           </Text>
 
           <Pressable onPress={() => { void handleCopy(); }} style={styles.linkBox}>
@@ -210,7 +212,7 @@ export default function QrSuccessScreen() {
               <Text style={styles.linkLabel}>Permanent QR Link</Text>
               <Text numberOfLines={1} style={styles.linkUrl}>{permanentUrl}</Text>
             </View>
-            <Text style={styles.copyBtnText}>{copied ? 'Copied ✓' : 'Copy'}</Text>
+            <Text style={styles.copyBtnText}>{copied ? 'Copied âœ“' : 'Copy'}</Text>
           </Pressable>
           <Text style={styles.linkHint}>This URL remains unchanged when content is updated.</Text>
 
@@ -268,7 +270,7 @@ export default function QrSuccessScreen() {
 
         <AppButton
           label="View QR Details"
-          trailing="→"
+          trailing="â†’"
           onPress={() => router.replace({ pathname: '/qr-details', params: { id: qr.id, title: qr.title } })}
         />
 
@@ -374,7 +376,7 @@ const styles = StyleSheet.create({
   actionsGrid: { width: '100%', flexDirection: 'row', gap: 8, marginTop: 4 },
   actionTile: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 48,
     borderRadius: 10,
     backgroundColor: '#111827',
     alignItems: 'center',
@@ -414,7 +416,7 @@ const styles = StyleSheet.create({
   bottomRow: { flexDirection: 'row', gap: 10 },
   secondaryBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',

@@ -247,6 +247,7 @@ export const linkCatalogueQr = async (req, res, _next, db) => {
 };
 
 async function createQrForCatalogue(db, userId, context, catalogue, title) {
+  await db.prepare(`SELECT id FROM business_profiles WHERE id = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`).get(context.business.id);
   const eligibility = await checkQrEligibility(db, userId);
   if (!eligibility.allowed) throw makeProductError(403, eligibility.reason || 'QR_LIMIT_REACHED', eligibility.message || 'QR limit reached. Upgrade your subscription.', { show_upgrade_modal: true });
   const now = nowIso();

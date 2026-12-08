@@ -26,6 +26,7 @@ export interface QrItem {
 export interface QrFilters {
   search?: string;
   status?: 'all' | QrStatus | 'archived';
+  limit?: number;
 }
 
 export interface QrListSummary {
@@ -429,4 +430,84 @@ export interface QrContentSchedule {
   publishedAt: string;
   failureReason: string;
   createdAt: string;
+}
+
+export interface QrValidateResponse {
+  success: boolean;
+  data: {
+    valid: boolean;
+    preflight_only: true;
+    qr_id: string;
+    public_id: string;
+    permanent_url: string;
+    content_type: string;
+    content_version: number;
+    content_valid: boolean;
+    public_accessible: boolean;
+    issues: string[];
+    message: string;
+  };
+}
+
+export interface QrContentDraftPayload {
+  content_type: string;
+  base_version: number;
+  title: string;
+  destination: string;
+  description: string;
+  content: Record<string, any>;
+  expires_at?: string;
+}
+
+export interface SaveQrContentDraftResponse {
+  success: boolean;
+  data: {
+    draft_id: string;
+    qr_id: string;
+    status: 'draft';
+    published: false;
+    current_content_changed: false;
+    base_version: number;
+  };
+}
+
+export interface UpdateQrContentDraftResponse {
+  success: boolean;
+  data: {
+    draft_id: string;
+    qr_id: string;
+    status: 'draft';
+    base_version: number;
+  };
+}
+
+export interface QrMessageResponse {
+  success: boolean;
+  message: string;
+}
+
+export interface ListQrContentSchedulesResponse {
+  success: boolean;
+  data: QrContentSchedule[];
+}
+
+export interface CreateQrContentSchedulePayload {
+  draft_id: string;
+  publish_at: string;
+  expires_at?: string;
+  timezone: string;
+  fallback_mode: 'business_page';
+}
+
+export interface CreateQrContentScheduleResponse {
+  success: boolean;
+  message: string;
+  data: {
+    schedule_id: string;
+    qr_id: string;
+    status: 'scheduled';
+    publish_at: string;
+    expires_at: string | null;
+    current_content_changed: false;
+  };
 }

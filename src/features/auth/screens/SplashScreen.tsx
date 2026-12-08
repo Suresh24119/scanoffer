@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+﻿import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/shared/utils/navigation';
@@ -18,8 +18,9 @@ import Animated, {
 
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
 import { QrColors } from '@/shared/constants/theme';
-import { getDashboard } from '@/services/api/dashboard';
+import { getDashboard } from '@/features/home/services/dashboardApi';
 import { clearSessionToken, readSessionToken } from '@/services/auth/session';
+import { hasCompletedOnboarding } from '@/services/onboarding';
 
 export default function SplashScreen() {
   const scanProgress = useSharedValue(0);
@@ -41,7 +42,8 @@ export default function SplashScreen() {
       }
       if (!active) return;
       if (!token) {
-        router.replace('/login');
+        const hasOnboarded = await hasCompletedOnboarding();
+        if (active) router.replace(hasOnboarded ? '/login' : '/onboarding');
         return;
       }
 

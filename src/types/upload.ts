@@ -21,3 +21,22 @@ export interface UploadedFileRecord {
   status: string;
   createdAt?: string;
 }
+
+export interface UploadsListResponse {
+  success: boolean;
+  data: UploadedFileRecord[];
+}
+
+export interface UploadBase64MediaPayload {
+  base64: string;
+  filename: string;
+  mimeType: string;
+}
+
+export type UploadMediaResponse = UploadedFileRecord & {
+  success: boolean;
+};
+
+export interface DeleteUploadResponse {
+  success: boolean;
+}

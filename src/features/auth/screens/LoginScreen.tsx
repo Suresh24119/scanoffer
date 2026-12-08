@@ -17,14 +17,14 @@ import { saveSessionToken } from '@/services/auth/session';
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
 import { QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
-import { extractErrorMessage } from '@/shared/utils/normalize';
+import { extractErrorMessage, isValidInternationalPhone } from '@/shared/utils/normalize';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [usePassword, setUsePassword] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [usePassword, setUsePassword] = useState(true);
+  const notice = '';
   const [errorNotice, setErrorNotice] = useState('');
   const reduceMotion = useReducedMotion();
 
@@ -35,13 +35,18 @@ export default function LoginScreen() {
   const handleContinue = async () => {
     const raw = emailOrPhone.trim();
     if (!raw) {
-      setErrorNotice('Enter your email address to continue.');
+      setErrorNotice(usePassword ? 'Enter your email address or phone number.' : 'Enter your email address to continue.');
       return;
     }
 
     if (usePassword) {
       if (!password) {
         setErrorNotice('Enter your password.');
+        return;
+      }
+      const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
+      if (!isEmail && !isValidInternationalPhone(raw)) {
+        setErrorNotice('Enter a valid email or phone number with its country code, such as +91 98765 43210.');
         return;
       }
       try {

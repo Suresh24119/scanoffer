@@ -22,10 +22,26 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import {
+  getAdminAuditLogs,
+  getAdminBusinesses,
+  getAdminCoupons,
+  getAdminCustomers,
+  getAdminDashboard,
+  getAdminFeatureFlags,
+  getAdminMe,
+  getAdminMenus,
+  getAdminMerchants,
+  getAdminModules,
+  getAdminPayments,
+  getAdminPlans,
+  getAdminProducts,
+  getAdminQrs,
+  getAdminRevenue,
+  getAdminSystemHealth,
+  getAdminTickets,
   getAdminToken,
   getRootPlatformTypes,
   getRootUsersOverview,
-  adminApi,
   setAdminToken,
 } from './services/api/admin';
 import { useAdminAuthStatus } from './hooks/useAdmin';
@@ -85,8 +101,7 @@ export default function App() {
 
   useEffect(() => {
     if (getAdminToken()) {
-      adminApi
-        .me()
+      getAdminMe()
         .then((r) => setAdmin(r.data))
         .catch(() => setAdminToken(null));
     }
@@ -96,27 +111,27 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      if (target === 'dashboard') setData((await adminApi.dashboard()).data);
-      else if (target === 'merchants') setData((await adminApi.merchants(q)).data);
-      else if (target === 'businesses') setData((await adminApi.businesses()).data);
-      else if (target === 'qr') setData((await adminApi.qrs()).data);
-      else if (target === 'menus') setData((await adminApi.menus(q)).data);
-      else if (target === 'products') setData((await adminApi.products(q)).data);
-      else if (target === 'coupons') setData((await adminApi.coupons(q)).data);
-      else if (target === 'customers') setData((await adminApi.customers(q)).data);
-      else if (target === 'modules') setData((await adminApi.modules()).data);
-      else if (target === 'plans') setData((await adminApi.plans()).data);
+      if (target === 'dashboard') setData((await getAdminDashboard()).data);
+      else if (target === 'merchants') setData((await getAdminMerchants(q)).data);
+      else if (target === 'businesses') setData((await getAdminBusinesses()).data);
+      else if (target === 'qr') setData((await getAdminQrs()).data);
+      else if (target === 'menus') setData((await getAdminMenus(q)).data);
+      else if (target === 'products') setData((await getAdminProducts(q)).data);
+      else if (target === 'coupons') setData((await getAdminCoupons(q)).data);
+      else if (target === 'customers') setData((await getAdminCustomers(q)).data);
+      else if (target === 'modules') setData((await getAdminModules()).data);
+      else if (target === 'plans') setData((await getAdminPlans()).data);
       else if (target === 'billing') {
         const [plans, payments, revenue] = await Promise.all([
-          adminApi.plans(),
-          adminApi.payments(),
-          adminApi.revenue(),
+          getAdminPlans(),
+          getAdminPayments(),
+          getAdminRevenue(),
         ]);
         setData({ plans: plans.data, payments: payments.data, revenue: revenue.data });
-      } else if (target === 'support') setData((await adminApi.tickets()).data);
-      else if (target === 'flags') setData((await adminApi.featureFlags()).data);
-      else if (target === 'audit') setData((await adminApi.auditLogs()).data);
-      else if (target === 'health') setData((await adminApi.health()).data);
+      } else if (target === 'support') setData((await getAdminTickets()).data);
+      else if (target === 'flags') setData((await getAdminFeatureFlags()).data);
+      else if (target === 'audit') setData((await getAdminAuditLogs()).data);
+      else if (target === 'health') setData((await getAdminSystemHealth()).data);
       else if (target === 'root_studio') {
         const [typesRes, usersRes] = await Promise.all([getRootPlatformTypes(), getRootUsersOverview()]);
         setData({ types: typesRes.data, usersOverview: usersRes.data });

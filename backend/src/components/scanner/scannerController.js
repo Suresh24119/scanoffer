@@ -63,6 +63,22 @@ export const resolveScannedQr = async (req, res, _next, db) => {
   }
 
   // Check if it looks like a coupon code (e.g. "COUPON:SAVE30" or matching business coupon)
+  const claimMatch = rawValue.match(/^COUPONCLAIM:([A-F0-9]{32})$/i);
+  if (claimMatch?.[1]) {
+    return res.json({
+      success: true,
+      data: {
+        qr_type: 'coupon',
+        coupon_token: claimMatch[1].toUpperCase(),
+        coupon_claim: true,
+        title: 'Saved coupon claim',
+        status: 'pending_verification',
+        is_owned_by_current_business: false,
+        permissions: { can_manage: false, can_edit: false, can_preview: false },
+      },
+    });
+  }
+
   const couponMatch = rawValue.match(/^COUPON:([A-Z0-9_-]{3,32})$/i);
   if (couponMatch?.[1]) {
     return res.json({
@@ -71,6 +87,22 @@ export const resolveScannedQr = async (req, res, _next, db) => {
         qr_type: 'coupon',
         coupon_token: couponMatch[1].toUpperCase(),
         title: `Coupon ${couponMatch[1].toUpperCase()}`,
+        status: 'pending_verification',
+        is_owned_by_current_business: false,
+        permissions: { can_manage: false, can_edit: false, can_preview: false },
+      },
+    });
+  }
+
+  const rewardMatch = rawValue.match(/^LOYALTYREWARD:([A-F0-9]{32})$/i);
+  if (rewardMatch?.[1]) {
+    return res.json({
+      success: true,
+      data: {
+        qr_type: 'loyalty_reward',
+        reward_token: rewardMatch[1].toUpperCase(),
+        reward_claim: true,
+        title: 'Loyalty reward claim',
         status: 'pending_verification',
         is_owned_by_current_business: false,
         permissions: { can_manage: false, can_edit: false, can_preview: false },
@@ -102,13 +134,14 @@ export const saveScanHistory = async (req, res, _next, db) => {
   const label = cleanString(req.body?.label, 140);
   const source = req.body?.source === 'gallery' ? 'gallery' : 'camera';
   const resultStatus = cleanString(req.body?.result_status || req.body?.resultStatus || 'resolved', 30);
+  const isPrivateClaim = qrType === 'coupon_claim' || qrType === 'loyalty_reward';
 
   const id = randomUUID();
   const scannedAt = new Date().toISOString();
   await db.prepare(`
     INSERT INTO merchant_scan_history (id, user_id, business_id, qr_type, public_id, label, source, result_status, scanned_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, req.userId, business.id, qrType, publicId, label, source, resultStatus, scannedAt);
+  `).run(id, req.userId, business.id, qrType, isPrivateClaim ? '' : publicId, label, source, resultStatus, scannedAt);
 
   return res.status(201).json({
     success: true,
@@ -120,7 +153,11 @@ export const getScanHistory = async (req, res, _next, db) => {
   const eligibility = await checkQrEligibility(db, req.userId).catch(() => ({ plan_id: 'free' }));
   const planId = eligibility?.plan_id || 'free';
   const maxRows = planId === 'free' ? 20 : planId === 'starter' ? 100 : planId === 'business' ? 1000 : 5000;
-  const requestedLimit = Math.min(maxRows, Math.max(1, Number(req.query?.limit || maxRows)));
+  const rawLimit = Number(req.query?.limit ?? maxRows);
+  if (!Number.isSafeInteger(rawLimit) || rawLimit < 1) {
+    return res.status(400).json({ success: false, code: 'INVALID_LIMIT', error: 'Limit must be a positive integer.' });
+  }
+  const requestedLimit = Math.min(maxRows, rawLimit);
 
   const rows = await db.prepare(`
     SELECT id, qr_type AS qrType, public_id AS publicId, label, source, result_status AS resultStatus, scanned_at AS scannedAt

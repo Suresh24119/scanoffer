@@ -122,3 +122,123 @@ export interface PublicCustomerOffer {
   location: string;
   qrSlug?: string;
 }
+
+export interface OfferTemplatesResponse {
+  success: boolean;
+  templates: OfferTemplate[];
+}
+
+export interface OffersListResponse {
+  success: boolean;
+  data: OfferItem[];
+}
+
+export interface OfferDetailResponse {
+  success: boolean;
+  data: OfferItem;
+}
+
+export interface UpdateOfferResponse {
+  success: boolean;
+  message: string;
+}
+
+export interface PublishOfferToQrResponse {
+  success: boolean;
+  message: string;
+  data: {
+    offer_id: string;
+    qr_code_id: string;
+    slug: string;
+    permanent_url: string;
+    status: string;
+  };
+}
+
+export interface DuplicateOfferResponse {
+  success: boolean;
+  id: string;
+}
+
+export interface ToggleOfferStatusResponse {
+  success: boolean;
+  status: string;
+}
+
+export interface ModuleSuccessResponse {
+  success: boolean;
+}
+
+export interface CouponsListResponse {
+  success: boolean;
+  data: CouponItem[];
+}
+
+export interface CouponItemResponse {
+  success: boolean;
+  data: CouponItem;
+}
+
+export interface RedeemCouponResponse {
+  success: boolean;
+  message: string;
+  data: {
+    discountAmount: number;
+    finalAmount: number;
+  };
+}
+
+export interface ProductsListResponse {
+  success: boolean;
+  data: ProductItem[];
+}
+
+export interface ProductItemResponse {
+  success: boolean;
+  data: ProductItem;
+}
+
+export interface LoyaltyOverviewResponse {
+  success: boolean;
+  programs: LoyaltyProgram[];
+  customerStamps: CustomerStamp[];
+}
+
+export interface CustomerEnquiriesParams {
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface CustomerEnquiriesResponse {
+  success: boolean;
+  data: CustomerEnquiry[];
+  pagination: CustomerEnquiryPage;
+}
+
+export interface NearbyOffersResponse {
+  success: boolean;
+  data: PublicCustomerOffer[];
+}
+
+export interface PublicCustomerOfferResponse {
+  success: boolean;
+  data: PublicCustomerOffer;
+}
+
+export interface LoyaltyProgramResponse {
+  success: boolean;
+  data: LoyaltyProgram;
+}
+
+export interface AddCustomerStampsPayload {
+  programId: string;
+  customerPhone: string;
+  customerName?: string;
+  stamps?: number;
+}
+
+export interface AddCustomerStampsResponse {
+  success: boolean;
+  data: Record<string, unknown>;
+}

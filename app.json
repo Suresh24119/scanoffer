@@ -17,11 +17,12 @@
       "fallbackToCacheTimeout": 0
     },
     "ios": {
-      "bundleIdentifier": "com.scanoffer.app",
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.scanoffer.suresh",
+      "icon": "./assets/images/icon.png"
     },
     "android": {
-      "package": "com.scanoffer.app",
+      "package": "com.scanoffer.suresh",
+      "googleServicesFile": "./google-services.json",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
@@ -38,6 +39,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
@@ -64,7 +66,8 @@
       ]
     ],
     "experiments": {
-      "reactCompiler": true
+      "reactCompiler": true,
+      "typedRoutes": true
     },
     "extra": {
       "eas": {

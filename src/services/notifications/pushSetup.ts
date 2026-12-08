@@ -1,9 +1,9 @@
-import { Platform } from 'react-native';
+﻿import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 
-import { registerPushToken } from '@/services/api/notifications';
+import { registerPushToken } from '@/features/notifications/services/notificationsApi';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({

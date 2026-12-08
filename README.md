@@ -2,7 +2,7 @@
 
 A mobile-first React Native app with a Node.js API and a local SQLite development database.
 
-Built with Expo SDK 58, Expo Router, Reanimated, Plus Jakarta Sans, Express 5, and Node's built-in SQLite module.
+Built with Expo SDK 58, Expo Router, Reanimated, Plus Jakarta Sans, Express 5, and a database adapter that uses SQLite by default or PostgreSQL when `DATABASE_URL` is configured.
 
 ## Requirements
 
@@ -12,7 +12,9 @@ Built with Expo SDK 58, Expo Router, Reanimated, Plus Jakarta Sans, Express 5, a
 
 ## Start the API
 
-Copy `backend/.env.example` to `backend/.env`. Set `JWT_SECRET` to a private random value of at least 32 characters. The database is created automatically at `backend/data/scanoffer.sqlite`.
+Copy `backend/.env.example` to `backend/.env`. Set `JWT_SECRET` to a private random value of at least 32 characters. With `DATABASE_URL` empty, SQLite is created automatically at `backend/data/scanoffer.sqlite`; set `DATABASE_URL` to use PostgreSQL instead.
+
+For production admin setup, also set a separate random `ADMIN_SETUP_TOKEN` before creating the first admin account. Keep it server-side and out of app configuration. The setup endpoint rejects requests without it in production.
 
 To use public QR and uploaded media links from another device, set `PUBLIC_QR_BASE_URL` in `backend/.env` to the reachable API origin plus `/q` (for example, your computer's LAN address during local device testing). Set the same reachable API origin in the app's `EXPO_PUBLIC_API_URL`. Paid checkout also needs server-only `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`; keep these out of app configuration.
 
@@ -36,11 +38,11 @@ In a second terminal, start Expo:
 
     npm start
 
-Expo Router uses `http://localhost:4000/api` for iOS simulators and web and `http://10.0.2.2:4000/api` for the Android emulator when no API URL is configured. For a physical phone, set `EXPO_PUBLIC_API_URL` in a root `.env.local` file to your computer's LAN API URL and set `PUBLIC_QR_BASE_URL` in `backend/.env` to the matching public QR URL, then restart Expo and the API. Allow port 4000 through the computer's local firewall. If using Expo Web from another LAN address, add that web origin to `CORS_ORIGIN` in `backend/.env`.
+The React Native app uses `http://localhost:4000/api` for iOS simulators and web and `http://10.0.2.2:4000/api` for the Android emulator when no API URL is configured. For a physical phone, set `EXPO_PUBLIC_API_URL` in a root `.env.local` file to your computer's LAN API URL and set `PUBLIC_QR_BASE_URL` in `backend/.env` to the matching public QR URL, then restart Expo and the API. Allow port 4000 through the computer's local firewall. If using Expo Web from another LAN address, add that web origin to `CORS_ORIGIN` in `backend/.env`.
 
 ## Account flows and API
 
-Signup saves a user and business profile. Password login uses the account's international phone number and password; phone ownership is not verified. Email OTP routes are also present, but SMTP must be configured for delivery. The API hashes passwords, limits auth attempts, issues seven-day JWTs, and protects account routes. On Android and iOS, the app stores the session token with Expo SecureStore; web sessions remain in memory and end when the page reloads.
+Signup collects account and business details, sends an email verification code, and saves the user and business profile after verification. Password login accepts the account's email or international phone number; phone ownership is not verified. Email OTP delivery requires SMTP configuration. The API hashes passwords, rate limits auth and OTP requests, stores OTP digests, allows five verification attempts per code, and issues seven-day JWTs. On Android and iOS, the app stores the session token with Expo SecureStore; web keeps the token in memory, so reloading signs the user out. First-run onboarding completion is stored locally (SecureStore on mobile, browser local storage on web).
 
 Endpoints:
 
@@ -55,7 +57,7 @@ Endpoints:
 - `GET /q/:slug` — public customer page for a dynamic QR; published product catalogues include a contact form connected to the merchant enquiry inbox
 - `GET /api/health` — API health check
 
-The local SQLite database stores account and business profiles, QR content and history, drafts and schedules, offers, uploads, subscriptions, payments, invoices, scan events, and public catalogue enquiries. Coupon creation validates discount and expiry values; redemption uses a conditional database update so concurrent requests cannot exceed the redemption limit. QR publishing and Razorpay checkout are implemented; Razorpay activates a plan only after the API confirms payment. Payment Links are one-time purchases with manual renewal, and require the server credentials above. SMS OTP, Google/Apple sign-in, and Play/App Store billing are not integrated. The built-in `node:sqlite` module is experimental in the supported Node release line; use a managed database and production session strategy before deployment.
+The database stores account and business profiles, QR content and history, drafts and schedules, offers, uploads, subscriptions, payments, invoices, scan events, and public catalogue enquiries. SQLite is the local default; setting `DATABASE_URL` selects the PostgreSQL adapter. Coupon creation validates discount and expiry values; redemption uses a conditional database update so concurrent requests cannot exceed the redemption limit. QR publishing and Razorpay checkout are implemented; Razorpay activates a plan only after the API confirms payment. Payment Links are one-time purchases with manual renewal, and require the server credentials above. SMS OTP, Google/Apple sign-in, and Play/App Store billing are not integrated. The built-in `node:sqlite` module is experimental in the supported Node release line; use a managed database and production session strategy before deployment.
 
 QR Design Studio exports PNG images on web and mobile. SVG and PDF exports are controlled by the signed-in account's plan; mobile PDFs are generated for sharing, while web opens the browser print dialog where the user can choose Save as PDF.
 
@@ -63,11 +65,11 @@ Archived QRs keep their permanent public URL and remain included in the QR quota
 
 ## Project layout
 
-- `src/app/` — Expo Router route files and root providers
+- `src/app/` — Expo Router file-based routes and app bootstrap
 - `src/features/` — auth, QR editor, dashboard, customer enquiries, offer, and subscription screens
 - `src/services/api/` — typed app-to-API clients
 - `src/services/auth/session.ts` — secure mobile session-token storage
-- `backend/src/` — Express API, authentication, and SQLite schema
+- `backend/src/` — Express API, authentication, and SQLite/PostgreSQL database adapter
 - `AGENTS.md` — project guidance for React Native and backend contributors
 - `DESIGN.md` and `stitch_scanoffer_dynamic_qr_app/` — product requirements and selected visual references
 

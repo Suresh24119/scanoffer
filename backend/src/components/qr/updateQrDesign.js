@@ -4,6 +4,15 @@ import { getPublicQrUrl } from '../../utils/publicQrUrl.js';
 import { cleanString } from '../../utils/helpers.js';
 import { recordQrActivity } from './activityLog.js';
 
+function isSafeHttpUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
 export const controller = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id FROM business_profiles WHERE user_id = ?').get(req.userId);
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
@@ -27,6 +36,9 @@ export const controller = async (req, res, _next, db) => {
     });
   }
   const requestedLogo = cleanString(req.body?.logoUrl || req.body?.logo_url, 500);
+  if (requestedLogo && !isSafeHttpUrl(requestedLogo)) {
+    return res.status(400).json({ success: false, code: 'INVALID_LOGO_URL', error: 'Logo links must use a valid http or https URL.' });
+  }
   const logoUrl = plan.features?.custom_logo ? requestedLogo : '';
   const frameText = cleanString(req.body?.frameText || req.body?.frame_text, 80) || 'Scan For Offers';
   const requestedSize = Number(req.body?.size || 1024);

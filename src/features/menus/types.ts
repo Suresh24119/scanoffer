@@ -5,7 +5,7 @@ export interface DigitalMenu {
   currency: string;
   language: string;
   logoUrl?: string;
-  qrCodeId?: string;
+  qrCodeId?: string | null;
   status: string;
   totalCategories?: number;
   totalItems?: number;

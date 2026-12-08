@@ -7,6 +7,7 @@ const router = express.Router();
 
 router.route('/').get(requireAuth, withDatabase(menus.listMenus)).post(requireAuth, withDatabase(menus.createMenu));
 router.route('/:id').get(requireAuth, withDatabase(menus.getMenuDetails));
+router.route('/:id/qr').post(requireAuth, withDatabase(menus.linkMenuQr));
 router.route('/:id/categories').post(requireAuth, withDatabase(menus.createCategory));
 router.route('/categories/:catId').delete(requireAuth, withDatabase(menus.deleteCategory));
 router.route('/:id/items').post(requireAuth, withDatabase(menus.addMenuItem));

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cleanString } from '../../utils/helpers.js';
+import { cleanString, parseBoolean } from '../../utils/helpers.js';
 
 const DEFAULT_CATEGORIES = {
   qr_activity: true,
@@ -85,8 +85,8 @@ export const getPreferences = async (req, res, _next, db) => {
 
 export const updatePreferences = async (req, res, _next, db) => {
   const existing = await db.prepare('SELECT * FROM notification_preferences WHERE user_id = ?').get(req.userId);
-  const pushEnabled = req.body?.push_enabled !== undefined ? Boolean(req.body.push_enabled) : (existing ? Boolean(existing.push_enabled) : true);
-  const soundEnabled = req.body?.sound_enabled !== undefined ? Boolean(req.body.sound_enabled) : (existing ? Boolean(existing.sound_enabled) : true);
+  const pushEnabled = req.body?.push_enabled !== undefined ? parseBoolean(req.body.push_enabled, existing ? Boolean(existing.push_enabled) : true) : (existing ? Boolean(existing.push_enabled) : true);
+  const soundEnabled = req.body?.sound_enabled !== undefined ? parseBoolean(req.body.sound_enabled, existing ? Boolean(existing.sound_enabled) : true) : (existing ? Boolean(existing.sound_enabled) : true);
   const currentCats = parseCategories(existing?.categories_json);
   const nextCats = req.body?.categories && typeof req.body.categories === 'object'
     ? { ...currentCats, ...req.body.categories }
@@ -96,7 +96,7 @@ export const updatePreferences = async (req, res, _next, db) => {
     : (existing?.scan_alert_frequency || 'milestones');
   const dailyTime = cleanString(req.body?.daily_report_time || existing?.daily_report_time || '09:00', 10);
   const qh = req.body?.quiet_hours || {};
-  const qhEnabled = qh.enabled !== undefined ? Boolean(qh.enabled) : (existing ? Boolean(existing.quiet_hours_enabled) : false);
+  const qhEnabled = qh.enabled !== undefined ? parseBoolean(qh.enabled, Boolean(existing?.quiet_hours_enabled)) : (existing ? Boolean(existing.quiet_hours_enabled) : false);
   const qhStart = cleanString(qh.start_time || existing?.quiet_start || '22:00', 10);
   const qhEnd = cleanString(qh.end_time || existing?.quiet_end || '08:00', 10);
   const timezone = cleanString(req.body?.timezone || existing?.timezone || 'Asia/Kolkata', 80);

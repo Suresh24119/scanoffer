@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 
 import {
-  AnalyticsOverviewResponse,
-  AnalyticsPeriod,
   getAnalyticsOverview,
   getQrAnalyticsReport,
 } from '@/features/analytics/services/analyticsApi';
-import { QrAnalyticsResponse } from '@/features/qr/types';
+import type { AnalyticsOverviewResponse, AnalyticsPeriod } from '@/types/analytics';
+import type { QrAnalyticsResponse } from '@/types/qr';
 
 export const analyticsKeys = {
   all: ['analytics'] as const,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -23,21 +23,26 @@ import Toast from 'react-native-toast-message';
 import AnimatedScanLine from '@/features/scanner/components/AnimatedScanLine';
 import {
   clearScanHistory,
-  CouponVerificationData,
   deleteScanHistoryItem,
   getScanHistory,
   redeemCouponCode,
-  ResolvedScanData,
   resolveScannedQr,
   saveScanHistory,
-  ScanHistoryItem,
   verifyCouponCode,
-} from '@/services/api/scanner';
+} from '@/features/scanner/services/scannerApi';
+import { redeemLoyaltyRewardClaim, verifyLoyaltyRewardClaim } from '@/features/loyalty/services/loyaltyApi';
+import type {
+  CouponVerificationData,
+  ResolvedScanData,
+  ScanHistoryItem,
+} from '@/types/scanner';
+import type { LoyaltyRewardClaimVerificationData } from '@/types/loyalty';
 import { AppButton } from '@/shared/components/app-button';
 import { router } from '@/shared/utils/navigation';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const SCAN_BOX_SIZE = Math.min(SCREEN_WIDTH * 0.72, 260);
+type ScannedLoyaltyReward = LoyaltyRewardClaimVerificationData & { claimToken: string };
 
 function isSafeHttpUrl(value: string) {
   return /^https?:\/\//i.test(value.trim());
@@ -57,6 +62,7 @@ export default function ScanQrScreen() {
   const [scannedData, setScannedData] = useState<string | null>(null);
   const [resolved, setResolved] = useState<ResolvedScanData | null>(null);
   const [couponInfo, setCouponInfo] = useState<CouponVerificationData | null>(null);
+  const [loyaltyRewardInfo, setLoyaltyRewardInfo] = useState<ScannedLoyaltyReward | null>(null);
   const [offlineMode, setOfflineMode] = useState(false);
 
   const [showRedeemModal, setShowRedeemModal] = useState(false);
@@ -82,6 +88,7 @@ export default function ScanQrScreen() {
     setOfflineMode(false);
     setResolved(null);
     setCouponInfo(null);
+    setLoyaltyRewardInfo(null);
     setRedemptionReceipt(null);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
@@ -92,17 +99,26 @@ export default function ScanQrScreen() {
 
       if (data.qr_type === 'coupon' && data.coupon_token) {
         try {
-          const verifyRes = await verifyCouponCode(data.coupon_token);
+          const verifyRes = await verifyCouponCode(data.coupon_token, Boolean(data.coupon_claim));
           setCouponInfo(verifyRes.data);
         } catch {
           // Leave couponInfo null if verification failed or unauthorized
         }
       }
+      if (data.qr_type === 'loyalty_reward' && data.reward_token) {
+        try {
+          const verification = await verifyLoyaltyRewardClaim(data.reward_token);
+          setLoyaltyRewardInfo({ ...verification.data, claimToken: data.reward_token });
+        } catch {
+          // Keep the token private and withhold redemption controls when verification fails.
+        }
+      }
 
+      const isPrivateClaim = Boolean(data.coupon_claim || data.reward_claim);
       void saveScanHistory({
         qr_type: data.qr_type,
-        public_id: data.public_id || data.coupon_token || '',
-        label: data.title || cleanValue.slice(0, 80),
+        public_id: data.public_id || (isPrivateClaim ? '' : data.coupon_token || ''),
+        label: data.title || (isPrivateClaim ? 'Private single-use claim' : cleanValue.slice(0, 80)),
         source,
         result_status: data.status || 'resolved',
       }).catch(() => {});
@@ -154,6 +170,7 @@ export default function ScanQrScreen() {
     setScannedData(null);
     setResolved(null);
     setCouponInfo(null);
+    setLoyaltyRewardInfo(null);
     setRedemptionReceipt(null);
     setOfflineMode(false);
     scanLock.current = false;
@@ -171,7 +188,7 @@ export default function ScanQrScreen() {
   };
 
   const handleRedeemConfirm = async () => {
-    if (!couponInfo) return;
+    if (!couponInfo && !loyaltyRewardInfo) return;
     const amount = Number(orderAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
       Toast.show({ type: 'error', text1: 'Invalid Amount', text2: 'Enter an order amount greater than zero.' });
@@ -179,19 +196,34 @@ export default function ScanQrScreen() {
     }
     setRedeeming(true);
     try {
-      const idempotencyKey = `${couponInfo.code}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await redeemCouponCode(couponInfo.code, amount, idempotencyKey);
-      setRedemptionReceipt({
-        code: res.data.code,
-        discount: res.data.discount_amount,
-        finalAmount: res.data.final_amount,
-      });
-      setCouponInfo((prev) => (prev ? { ...prev, status: 'already_redeemed', can_redeem: false } : prev));
+      if (loyaltyRewardInfo) {
+        const idempotencyKey = `loyalty-reward-${loyaltyRewardInfo.claimId}`;
+        const res = await redeemLoyaltyRewardClaim(loyaltyRewardInfo.claimToken, amount, idempotencyKey);
+        setRedemptionReceipt({
+          code: loyaltyRewardInfo.rewardName,
+          discount: res.data.discount_amount ?? 0,
+          finalAmount: res.data.final_order_amount ?? amount,
+        });
+        setLoyaltyRewardInfo((previous) => (previous ? { ...previous, status: 'redeemed', canRedeem: false } : previous));
+      } else if (couponInfo) {
+        const idempotencyKey = `${couponInfo.code}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const res = await redeemCouponCode(couponInfo.claim_token || couponInfo.code, amount, idempotencyKey, Boolean(couponInfo.claim_token));
+        setRedemptionReceipt({
+          code: res.data.code,
+          discount: res.data.discount_amount,
+          finalAmount: res.data.final_amount,
+        });
+        setCouponInfo((prev) => (prev ? { ...prev, status: 'already_redeemed', can_redeem: false } : prev));
+      }
       setShowRedeemModal(false);
       setOrderAmount('');
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (err: any) {
-      Toast.show({ type: 'error', text1: 'Redemption Failed', text2: err?.response?.data?.error || 'Could not redeem coupon.' });
+      Toast.show({
+        type: 'error',
+        text1: 'Redemption Failed',
+        text2: err?.response?.data?.error || (loyaltyRewardInfo ? 'Could not redeem loyalty reward.' : 'Could not redeem coupon.'),
+      });
     } finally {
       setRedeeming(false);
     }
@@ -223,7 +255,7 @@ export default function ScanQrScreen() {
         {resolving ? (
           <View style={styles.centerCard}>
             <ActivityIndicator size="large" color="#111827" />
-            <Text style={styles.cardSub}>Resolving QR content…</Text>
+            <Text style={styles.cardSub}>Resolving QR contentâ€¦</Text>
           </View>
         ) : (
           <View style={styles.resultCard}>
@@ -232,14 +264,18 @@ export default function ScanQrScreen() {
                 ? 'SCANOFFER DYNAMIC QR'
                 : resolved?.qr_type === 'coupon'
                 ? 'COUPON VERIFICATION'
+                : resolved?.qr_type === 'loyalty_reward'
+                ? 'LOYALTY REWARD'
                 : resolved?.qr_type === 'external_url'
                 ? 'EXTERNAL WEBSITE'
                 : 'DECODED TEXT'}
             </Text>
             {offlineMode ? <Text style={styles.offlineNote}>Offline decode only. Connect to internet to verify coupons or ScanOffer details.</Text> : null}
 
-            <Text style={styles.cardTitle}>{resolved?.title || couponInfo?.title || 'Scanned QR Content'}</Text>
-            <Text selectable style={styles.rawValue}>{scannedData}</Text>
+            <Text style={styles.cardTitle}>{loyaltyRewardInfo?.rewardName || resolved?.title || couponInfo?.title || 'Scanned QR Content'}</Text>
+            <Text selectable={!resolved?.coupon_claim && !resolved?.reward_claim} style={styles.rawValue}>
+              {resolved?.coupon_claim || resolved?.reward_claim ? 'Private single-use redemption QR' : scannedData}
+            </Text>
 
             {resolved?.qr_type === 'scanoffer_dynamic' && resolved.public_id ? (
               <View style={styles.actionStack}>
@@ -257,19 +293,44 @@ export default function ScanQrScreen() {
             {resolved?.qr_type === 'coupon' && couponInfo ? (
               <View style={styles.couponBox}>
                 <Text style={styles.couponStatus}>
-                  Status: {couponInfo.status.toUpperCase()} · {couponInfo.discount_value}
+                  Status: {couponInfo.status.toUpperCase()} Â· {couponInfo.discount_value}
                   {couponInfo.discount_type === 'percentage' ? '% OFF' : ' FLAT OFF'}
                 </Text>
                 <Text style={styles.cardSub}>Used {couponInfo.used_count} / {couponInfo.usage_limit}</Text>
                 {redemptionReceipt ? (
                   <View style={styles.receiptBox}>
-                    <Text style={styles.receiptTitle}>✓ Coupon Redeemed ({redemptionReceipt.code})</Text>
-                    <Text style={styles.cardSub}>Discount: ₹{redemptionReceipt.discount} · Final: ₹{redemptionReceipt.finalAmount}</Text>
+                    <Text style={styles.receiptTitle}>âœ“ Coupon Redeemed ({redemptionReceipt.code})</Text>
+                    <Text style={styles.cardSub}>Discount: â‚¹{redemptionReceipt.discount} Â· Final: â‚¹{redemptionReceipt.finalAmount}</Text>
                   </View>
                 ) : couponInfo.can_redeem ? (
                   <AppButton label="Redeem Coupon" onPress={() => setShowRedeemModal(true)} />
                 ) : (
                   <Text style={styles.errorText}>This coupon cannot be redeemed ({couponInfo.status}).</Text>
+                )}
+              </View>
+            ) : null}
+
+            {resolved?.qr_type === 'loyalty_reward' && loyaltyRewardInfo ? (
+              <View style={styles.couponBox}>
+                <Text style={styles.couponStatus}>
+                  Status: {loyaltyRewardInfo.status.toUpperCase()} · {loyaltyRewardInfo.requiredPoints.toLocaleString('en-IN')} points
+                </Text>
+                <Text style={styles.cardSub}>Member {loyaltyRewardInfo.membershipNumber} · Balance {loyaltyRewardInfo.availablePoints.toLocaleString('en-IN')} pts</Text>
+                <Text style={styles.cardSub}>
+                  {loyaltyRewardInfo.rewardType === 'percentage_discount'
+                    ? `${loyaltyRewardInfo.rewardValue}% discount`
+                    : `₹${loyaltyRewardInfo.rewardValue.toLocaleString('en-IN')} discount`}
+                  {loyaltyRewardInfo.minimumPurchase > 0 ? ` · Minimum purchase ₹${loyaltyRewardInfo.minimumPurchase.toLocaleString('en-IN')}` : ''}
+                </Text>
+                {redemptionReceipt ? (
+                  <View style={styles.receiptBox}>
+                    <Text style={styles.receiptTitle}>✓ Reward Redeemed ({redemptionReceipt.code})</Text>
+                    <Text style={styles.cardSub}>Discount: ₹{redemptionReceipt.discount} · Final: ₹{redemptionReceipt.finalAmount}</Text>
+                  </View>
+                ) : loyaltyRewardInfo.canRedeem ? (
+                  <AppButton label="Redeem Loyalty Reward" onPress={() => setShowRedeemModal(true)} />
+                ) : (
+                  <Text style={styles.errorText}>This reward cannot be redeemed ({loyaltyRewardInfo.status}).</Text>
                 )}
               </View>
             ) : null}
@@ -281,8 +342,12 @@ export default function ScanQrScreen() {
             ) : null}
 
             <View style={styles.rowActions}>
-              <Pressable accessibilityRole="button" onPress={() => { void handleCopy(); }} style={styles.outlineBtn}><Text style={styles.outlineBtnText}>Copy</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={() => { void handleShare(); }} style={styles.outlineBtn}><Text style={styles.outlineBtnText}>Share</Text></Pressable>
+              {!resolved?.coupon_claim && !resolved?.reward_claim ? (
+                <>
+                  <Pressable accessibilityRole="button" onPress={() => { void handleCopy(); }} style={styles.outlineBtn}><Text style={styles.outlineBtnText}>Copy</Text></Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => { void handleShare(); }} style={styles.outlineBtn}><Text style={styles.outlineBtnText}>Share</Text></Pressable>
+                </>
+              ) : null}
               <Pressable accessibilityRole="button" onPress={() => { void openHistoryModal(); }} style={styles.outlineBtn}><Text style={styles.outlineBtnText}>History</Text></Pressable>
             </View>
           </View>
@@ -291,16 +356,20 @@ export default function ScanQrScreen() {
         <Modal transparent visible={showRedeemModal} animationType="slide" onRequestClose={() => setShowRedeemModal(false)}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
-              <Text style={styles.cardTitle}>Confirm Coupon Redemption</Text>
-              <Text style={styles.cardSub}>Coupon {couponInfo?.code} will be marked as used in an atomic transaction.</Text>
+              <Text style={styles.cardTitle}>{loyaltyRewardInfo ? 'Confirm loyalty reward' : 'Confirm Coupon Redemption'}</Text>
+              <Text style={styles.cardSub}>
+                {loyaltyRewardInfo
+                  ? `${loyaltyRewardInfo.rewardName} costs ${loyaltyRewardInfo.requiredPoints.toLocaleString('en-IN')} points. Points are deducted once.`
+                  : `Coupon ${couponInfo?.code} will be marked as used in an atomic transaction.`}
+              </Text>
               <TextInput
                 value={orderAmount}
                 onChangeText={setOrderAmount}
                 keyboardType="numeric"
-                placeholder="Order Amount (₹)"
+                placeholder="Order Amount (â‚¹)"
                 style={styles.input}
               />
-              <AppButton disabled={redeeming} label={redeeming ? 'Redeeming…' : 'Confirm Redemption'} onPress={() => { void handleRedeemConfirm(); }} />
+              <AppButton disabled={redeeming} label={redeeming ? 'Redeemingâ€¦' : 'Confirm Redemption'} onPress={() => { void handleRedeemConfirm(); }} />
               <Pressable onPress={() => setShowRedeemModal(false)} style={styles.cancelLink}><Text style={styles.outlineBtnText}>Cancel</Text></Pressable>
             </View>
           </View>
@@ -341,7 +410,7 @@ export default function ScanQrScreen() {
             }}
           />
           <Pressable accessibilityRole="button" disabled={scanningGallery} onPress={() => { void handlePickFromGallery(); }} style={styles.galleryFallback}>
-            <Text style={styles.galleryFallbackText}>{scanningGallery ? 'Scanning image…' : 'Scan from Gallery'}</Text>
+            <Text style={styles.galleryFallbackText}>{scanningGallery ? 'Scanning imageâ€¦' : 'Scan from Gallery'}</Text>
           </Pressable>
         </View>
       ) : (
@@ -358,7 +427,7 @@ export default function ScanQrScreen() {
               <Text style={[styles.controlText, torch && styles.controlTextActive]}>{torch ? 'Flash On' : 'Flash Off'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={scanningGallery} onPress={() => { void handlePickFromGallery(); }} style={styles.controlBtn}>
-              <Text style={styles.controlText}>{scanningGallery ? 'Scanning…' : 'Gallery'}</Text>
+              <Text style={styles.controlText}>{scanningGallery ? 'Scanningâ€¦' : 'Gallery'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => setFacing((f) => (f === 'back' ? 'front' : 'back'))} style={styles.controlBtn}>
               <Text style={styles.controlText}>Flip</Text>
@@ -390,7 +459,7 @@ export default function ScanQrScreen() {
                   <View style={styles.historyRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.historyTitle}>{item.label || item.publicId || item.qrType}</Text>
-                      <Text style={styles.cardSub}>{item.qrType} · {item.source} · {new Date(item.scannedAt).toLocaleString()}</Text>
+                      <Text style={styles.cardSub}>{item.qrType} Â· {item.source} Â· {new Date(item.scannedAt).toLocaleString()}</Text>
                     </View>
                     <Pressable onPress={async () => { await deleteScanHistoryItem(item.id); setHistoryItems((prev) => prev.filter((x) => x.id !== item.id)); }}>
                       <Text style={styles.errorText}>Remove</Text>
@@ -411,7 +480,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#111827' },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, zIndex: 10 },
   topTitle: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 17 },
-  topChip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 99, backgroundColor: 'rgba(17,24,39,0.72)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  topChip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: 'rgba(17,24,39,0.72)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
   topChipText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   centerDark: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
   permTitle: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 20, textAlign: 'center' },
@@ -429,7 +498,7 @@ const styles = StyleSheet.create({
   resultPage: { flex: 1, backgroundColor: '#F7FEE7', paddingHorizontal: 20, gap: 14 },
   resultHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   resultKicker: { color: '#365314', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 12, letterSpacing: 0.8 },
-  headerPill: { minHeight: 44, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center' },
+  headerPill: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center' },
   headerPillText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   centerCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 24, alignItems: 'center', gap: 12 },
   resultCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, gap: 12, borderWidth: 1, borderColor: '#E5E7EB' },
@@ -450,7 +519,7 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
   modalSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
   input: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#D1D5DB', paddingHorizontal: 14, fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
-  cancelLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  cancelLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
   historyTitle: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
 });

@@ -1,8 +1,8 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+﻿import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getInvoices, getPaymentHistory, getSubscriptionHistory } from '@/services/api/subscription';
+import { getInvoices, getPaymentHistory, getSubscriptionHistory } from '@/features/plans/services/subscriptionApi';
 import { AppHeader } from '@/shared/components/app-header';
 import { DS } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
@@ -46,10 +46,10 @@ export default function PaymentHistoryScreen() {
             <View key={p.id} style={styles.card}>
               <View style={styles.row}>
                 <Text style={styles.title}>Plan: {String(p.plan_id || '').toUpperCase()}</Text>
-                <Text style={styles.amount}>₹{(p.amount_paise || 0) / 100}</Text>
+                <Text style={styles.amount}>â‚¹{(p.amount_paise || 0) / 100}</Text>
               </View>
               <Text style={styles.sub}>
-                Provider: {p.provider} • Status: {String(p.status || 'paid').toUpperCase()}
+                Provider: {p.provider} â€¢ Status: {String(p.status || 'paid').toUpperCase()}
               </Text>
               <Text style={styles.date}>{new Date(p.paid_at).toLocaleString()}</Text>
             </View>
@@ -69,9 +69,9 @@ export default function PaymentHistoryScreen() {
               style={styles.card}>
               <View style={styles.row}>
                 <Text style={styles.title}>Invoice #{inv.invoice_number}</Text>
-                <Text style={styles.amount}>₹{(inv.amount_paise || 0) / 100}</Text>
+                <Text style={styles.amount}>â‚¹{(inv.amount_paise || 0) / 100}</Text>
               </View>
-              <Text style={styles.sub}>{inv.plan_name} Plan • Tap to view receipt →</Text>
+              <Text style={styles.sub}>{inv.plan_name} Plan â€¢ Tap to view receipt â†’</Text>
               <Text style={styles.date}>{new Date(inv.created_at).toLocaleString()}</Text>
             </Pressable>
           ))
@@ -81,7 +81,7 @@ export default function PaymentHistoryScreen() {
         {subHistory.map((h) => (
           <View key={h.id} style={styles.card}>
             <Text style={styles.title}>
-              {String(h.fromPlan || '').toUpperCase()} → {String(h.toPlan || '').toUpperCase()}
+              {String(h.fromPlan || '').toUpperCase()} â†’ {String(h.toPlan || '').toUpperCase()}
             </Text>
             <Text style={styles.sub}>Action: {h.action}</Text>
             <Text style={styles.date}>{new Date(h.createdAt).toLocaleString()}</Text>

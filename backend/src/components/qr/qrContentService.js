@@ -6,7 +6,7 @@ import { cleanString } from '../../utils/helpers.js';
 import { getPublicQrUrl } from '../../utils/publicQrUrl.js';
 import { recordQrActivity } from './activityLog.js';
 
-const aliases = { images: 'gallery', products: 'product_list' };
+const aliases = { image: 'gallery', images: 'gallery', products: 'product_list', review: 'feedback' };
 const knownTypes = new Set([
   ...QR_TYPES.map((item) => item.id),
   ...CARD_TYPES.map((item) => item.contentType),
@@ -247,6 +247,7 @@ export async function normalizeAndValidateContent(db, { userId, businessId, plan
           SELECT id, original_name AS originalName, file_url AS fileUrl, mime_type AS mimeType,
             size_bytes AS sizeBytes, status
           FROM uploads WHERE id = ? AND user_id = ? AND business_id = ? AND (deleted_at IS NULL OR deleted_at = '')
+          ${db.isPostgres ? 'FOR UPDATE' : ''}
         `).get(fileId, userId, businessId);
         if (!upload) throw new QrContentError(400, 'FILE_NOT_FOUND', 'Select an uploaded file owned by your account.');
         if (upload.status !== 'ready') throw new QrContentError(409, 'FILE_NOT_READY', 'Wait until the selected file upload is ready.');
@@ -266,13 +267,26 @@ export async function normalizeAndValidateContent(db, { userId, businessId, plan
       } else {
         const url = cleanString(input.file_url || input.url || '', 2048);
         const mimeType = cleanString(input.mime_type || input.mimeType || '', 100);
+        const sizeBytes = Number(input.size_bytes ?? input.sizeBytes ?? 0);
         if (url && !isSafeHttpUrl(url)) throw new QrContentError(400, 'INVALID_URL', 'File links must use a valid http or https URL.');
+        if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
+          throw new QrContentError(400, 'CONTENT_INVALID', 'File size must be a non-negative whole number of bytes.');
+        }
+        if (mimeType && type === 'pdf' && mimeType !== 'application/pdf') {
+          throw new QrContentError(400, 'CONTENT_INVALID', 'PDF content can only use PDF files.');
+        }
+        if (mimeType && type === 'gallery' && !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+          throw new QrContentError(400, 'CONTENT_INVALID', 'Gallery content can only use JPEG, PNG, or WebP images.');
+        }
+        if (mimeType && type === 'menu' && !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+          throw new QrContentError(400, 'CONTENT_INVALID', 'Menus can use a PDF, JPEG, PNG, or WebP file.');
+        }
         if (url) files.push({
           file_id: '',
           title: cleanString(input.title || `File ${index + 1}`, 150),
           file_url: url,
           mime_type: mimeType,
-          size_bytes: Math.max(0, Number(input.size_bytes || input.sizeBytes || 0)),
+          size_bytes: sizeBytes,
           sort_order: index + 1,
         });
       }

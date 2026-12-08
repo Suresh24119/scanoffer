@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "685570398378",
+    "project_id": "scanoffer",
+    "storage_bucket": "scanoffer.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:685570398378:android:46ac062f27d7e2ecaed8d3",
+        "android_client_info": {
+          "package_name": "com.scanoffer.suresh"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCFX0q-GCGmHyNyzY86UoLTJtIlQcmxwJQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

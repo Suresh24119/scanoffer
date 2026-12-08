@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
@@ -9,7 +9,7 @@ import {
   cancelSubscription,
   getCurrentSubscription,
   getSubscriptionPlans,
-} from '@/services/api/subscription';
+} from '@/features/plans/services/subscriptionApi';
 import { router } from '@/shared/utils/navigation';
 import { extractErrorMessage } from '@/shared/utils/normalize';
 
@@ -23,8 +23,8 @@ function mapBackendPlans(rawPlans: any[]): PlanTier[] {
   return rawPlans.map((p) => ({
     id: p.id,
     name: p.name,
-    priceMonthly: `₹${p.monthly_price ?? 0}`,
-    priceYearly: `₹${p.yearly_price ?? 0}`,
+    priceMonthly: `â‚¹${p.monthly_price ?? 0}`,
+    priceYearly: `â‚¹${p.yearly_price ?? 0}`,
     qrLimit: `${p.qr_limit ?? 1} Dynamic QR Code${(p.qr_limit ?? 1) > 1 ? 's' : ''}`,
     isPopular: p.id === 'business',
     features: [
@@ -231,10 +231,10 @@ export default function PlansScreen() {
                   ? `${selectedRaw?.name || 'Current'} Plan Active`
                   : selectedPlan === 'free'
                     ? 'Switch to Free Plan'
-                    : `Subscribe Now — ₹${selectedPrice}`}
+                    : `Subscribe Now â€” â‚¹${selectedPrice}`}
               </Text>
             </Pressable>
-            <Text style={styles.secureNote}>Secure Payment · Subscription Management</Text>
+            <Text style={styles.secureNote}>Secure Payment Â· Subscription Management</Text>
           </>
         ) : (
           <Text style={styles.secureNote}>
@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 12,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,25 +1,68 @@
 import ServerError from '../utils/serverError.js';
 import Logger from '../service/logger/index.js';
 
-const errorHandler = (err, _req, res, _next) => {
+const errorHandler = (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+
   if (err instanceof ServerError) {
     const errorInfo = err.info();
     if (errorInfo.httpStatusCode === 403 || errorInfo.httpStatusCode === 401 || errorInfo.httpStatusCode === 400) {
-      Logger.warn(`[API ${errorInfo.httpStatusCode}] ${err.message || err.code}`);
+      Logger.warn(`[API ${errorInfo.httpStatusCode}] ${err.code}`);
     } else {
-      Logger.error(err.message || err.code, { stack: err.stack });
+      Logger.error(`[API ${errorInfo.httpStatusCode}] ${err.code}`);
     }
-    if (res.headersSent) return;
     return res.status(errorInfo.httpStatusCode).json(errorInfo.body);
   }
 
-  Logger.error('API request failed:', err?.message || 'Unknown error');
-  if (res.headersSent) return;
-
-  if (String(err?.message || '').includes('UNIQUE constraint failed')) {
-    return res.status(409).json({ error: 'A record with this value already exists.' });
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ success: false, code: 'REQUEST_TOO_LARGE', error: 'Request body is too large.' });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, code: 'INVALID_JSON', error: 'Request body must contain valid JSON.' });
+  }
+  if (err?.type === 'encoding.unsupported' || err?.type === 'charset.unsupported') {
+    return res.status(415).json({ success: false, code: 'UNSUPPORTED_REQUEST_ENCODING', error: 'Request encoding is not supported.' });
   }
 
+  const databaseConflict =
+    ['23505', '23503', '23514', '23502'].includes(err?.code)
+    || String(err?.code || '').startsWith('SQLITE_CONSTRAINT_')
+    || Number(err?.errcode) === 19
+    || /(?:UNIQUE|FOREIGN KEY|CHECK|NOT NULL) constraint failed/i.test(String(err?.message || ''));
+  if (databaseConflict) {
+    return res.status(409).json({ success: false, code: 'RECORD_CONFLICT', error: 'The request conflicts with an existing or related record.' });
+  }
+
+  const status = Number(err?.statusCode ?? err?.status);
+  const publicStatusMessages = {
+    400: 'The request could not be processed.',
+    401: 'Authentication is required.',
+    403: 'You do not have access to this resource.',
+    404: 'The requested resource was not found.',
+    405: 'This request method is not supported.',
+    409: 'The request conflicts with current data.',
+    413: 'Request body is too large.',
+    415: 'The request format is not supported.',
+    422: 'The request data is invalid.',
+    429: 'Too many requests. Please try again later.',
+    502: 'A required service could not complete the request.',
+    503: 'A required service is temporarily unavailable.',
+    504: 'A required service took too long to respond.',
+  };
+  if (Number.isInteger(status) && Object.hasOwn(publicStatusMessages, status)) {
+    const trustedMessage = ['RazorpayError', 'QrContentError'].includes(err?.name) && typeof err?.message === 'string'
+      ? err.message
+      : publicStatusMessages[status];
+    const safeCode = ['RazorpayError', 'QrContentError'].includes(err?.name)
+      && /^[A-Z][A-Z0-9_]{1,79}$/.test(String(err?.code || ''))
+      ? err.code
+      : `HTTP_${status}`;
+    Logger.warn(`[API ${status}] ${safeCode} request=${req.requestId || 'unknown'}`);
+    return res.status(status).json({ success: false, code: safeCode, error: trustedMessage });
+  }
+
+  const safeCode = /^[A-Z][A-Z0-9_]{1,79}$/.test(String(err?.code || '')) ? err.code : 'INTERNAL_ERROR';
+  Logger.error(`[API 500] ${safeCode} request=${req.requestId || 'unknown'}`);
   return res.status(500).json({ error: 'Something went wrong. Please try again.' });
 };
 

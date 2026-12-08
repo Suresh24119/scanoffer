@@ -1,8 +1,8 @@
-import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+﻿import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getInvoiceDetails } from '@/services/api/subscription';
+import { getInvoiceDetails } from '@/features/plans/services/subscriptionApi';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { DS } from '@/shared/constants/theme';
@@ -13,7 +13,7 @@ export default function InvoiceDetailsScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const invoiceId = params.id || '';
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['payments', 'invoice', invoiceId],
     queryFn: () => getInvoiceDetails(invoiceId),
     enabled: Boolean(invoiceId),
@@ -36,6 +36,11 @@ export default function InvoiceDetailsScreen() {
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}>
         {isLoading ? (
           <ActivityIndicator size="large" color={DS.navy} style={{ marginTop: 32 }} />
+        ) : isError ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>Could not load this invoice.</Text>
+            <AppButton label={isFetching ? 'Retrying...' : 'Retry'} disabled={isFetching} onPress={() => { void refetch(); }} />
+          </View>
         ) : !inv ? (
           <View style={styles.card}>
             <Text style={styles.title}>Invoice not found.</Text>
@@ -69,11 +74,11 @@ export default function InvoiceDetailsScreen() {
 
               <View style={styles.row}>
                 <Text style={styles.totalLabel}>Total Paid</Text>
-                <Text style={styles.totalVal}>₹{amount}</Text>
+                <Text style={styles.totalVal}>â‚¹{amount}</Text>
               </View>
             </View>
 
-            <AppButton label="Share / Download Receipt ↗" onPress={handleShareInvoice} />
+            <AppButton label="Share / Download Receipt â†—" onPress={handleShareInvoice} />
           </>
         )}
       </ScrollView>

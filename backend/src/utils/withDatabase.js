@@ -8,7 +8,7 @@ import db from '../service/database/index.js';
 export default function withDatabase(controller) {
   return async (req, res, next) => {
     try {
-      await controller(req, res, next, db);
+      await db.withRequestContext(() => controller(req, res, next, db));
     } catch (error) {
       next(error);
     }

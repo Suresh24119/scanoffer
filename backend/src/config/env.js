@@ -23,6 +23,7 @@ const env = {
   adminPhone: process.env.ADMIN_PHONE || '',
   adminUsername: process.env.ADMIN_USERNAME || '',
   adminPassword: process.env.ADMIN_PASSWORD || '',
+  adminSetupToken: process.env.ADMIN_SETUP_TOKEN || '',
 };
 
 export default env;

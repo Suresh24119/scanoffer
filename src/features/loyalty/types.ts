@@ -25,6 +25,40 @@ export interface LoyaltyReward {
   isActive: boolean;
 }
 
+export interface LoyaltyRewardClaimVerificationData {
+  claimId: string;
+  rewardId: string;
+  rewardName: string;
+  rewardType: string;
+  rewardValue: number;
+  requiredPoints: number;
+  availablePoints: number;
+  minimumPurchase: number;
+  membershipNumber: string;
+  expiresAt: string;
+  status: 'valid' | 'redeemed' | 'expired' | 'cancelled' | 'inactive' | 'out_of_stock' | 'insufficient_points' | string;
+  canRedeem: boolean;
+}
+
+export interface LoyaltyRewardClaimVerificationResponse {
+  success: boolean;
+  data: LoyaltyRewardClaimVerificationData;
+}
+
+export interface RedeemCustomerRewardClaimResponse {
+  success: boolean;
+  message: string;
+  data: {
+    redemption_id: string;
+    previous_balance?: number;
+    points_deducted?: number;
+    remaining_points?: number;
+    discount_amount?: number;
+    final_order_amount?: number;
+    status: string;
+  };
+}
+
 export interface LoyaltyDashboardData {
   business_name: string;
   program: {

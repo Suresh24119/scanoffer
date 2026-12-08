@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,13 +11,13 @@ import {
   View,
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { usePreventRemove } from '@react-navigation/native';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeInUp, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getProducts } from '@/services/api/merchantModules';
-import { getQrTypes } from '@/services/api/qr';
+import { getProducts } from '@/features/offers/services/merchantModulesApi';
+import { getQrTypes } from '@/features/qr/services/qrApi';
 import {
   cancelQrContentSchedule,
   createQrContentSchedule,
@@ -29,7 +29,7 @@ import {
   QrContentDraftPayload,
   saveQrContentDraft,
   updateQrContentDraft,
-} from '@/services/api/qr';
+} from '@/features/qr/services/qrApi';
 import { QrContentDraft, QrContentSchedule, QrCurrentContent } from '@/features/qr/types';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
@@ -38,7 +38,7 @@ import { deleteOfflineQrDraft, readOfflineQrDraft, writeOfflineQrDraft } from '@
 import { FormField } from '@/shared/components/form-field';
 import { MediaUploader } from '@/shared/components/media-uploader';
 import { DS } from '@/shared/constants/theme';
-import { navigationRef, router, useLocalSearchParams } from '@/shared/utils/navigation';
+import { router, useLocalSearchParams } from '@/shared/utils/navigation';
 import { extractErrorMessage } from '@/shared/utils/normalize';
 
 type ContentFile = {
@@ -72,14 +72,14 @@ type OfflineEditorDraft = {
 type ConfirmAction = 'publish' | 'schedule' | null;
 
 const TYPE_OPTIONS = [
-  { id: 'offer', label: 'Offer', icon: '🏷' },
-  { id: 'website', label: 'Website', icon: '↗' },
-  { id: 'pdf', label: 'PDF', icon: '▤' },
-  { id: 'gallery', label: 'Images', icon: '▧' },
-  { id: 'whatsapp', label: 'WhatsApp', icon: '◉' },
-  { id: 'menu', label: 'Menu', icon: '☰' },
-  { id: 'multiple_links', label: 'Multiple Links', icon: '⛓' },
-  { id: 'product_list', label: 'Products', icon: '▣' },
+  { id: 'offer', label: 'Offer', icon: 'ðŸ·' },
+  { id: 'website', label: 'Website', icon: 'â†—' },
+  { id: 'pdf', label: 'PDF', icon: 'â–¤' },
+  { id: 'gallery', label: 'Images', icon: 'â–§' },
+  { id: 'whatsapp', label: 'WhatsApp', icon: 'â—‰' },
+  { id: 'menu', label: 'Menu', icon: 'â˜°' },
+  { id: 'multiple_links', label: 'Multiple Links', icon: 'â›“' },
+  { id: 'product_list', label: 'Products', icon: 'â–£' },
 ];
 
 const localTimeZone = () => {
@@ -270,12 +270,10 @@ export default function EditQrScreen() {
     return () => clearTimeout(timer);
   }, [baseVersion, current, dirty, expiryDate, expiryTime, form, offlineReady, offlineRecovery, qrId, scheduleDate, scheduleTime]);
 
+  const navigation = useNavigation();
+
   usePreventRemove(dirty && !saving, ({ data }) => {
-    setPendingNavigationRepeat(() => () => {
-      if (navigationRef.isReady()) {
-        navigationRef.dispatch(data.action);
-      }
-    });
+    setPendingNavigationRepeat(() => () => navigation.dispatch(data.action));
     setShowExitConfirm(true);
   });
 
@@ -404,7 +402,7 @@ export default function EditQrScreen() {
       setExpiryTime('');
     }
     setDirty(false);
-    setNotice(`Draft opened · based on version ${draft.baseVersion}.`);
+    setNotice(`Draft opened Â· based on version ${draft.baseVersion}.`);
     setErrorMessage('');
   };
 
@@ -464,7 +462,7 @@ export default function EditQrScreen() {
         if (dirty) await updateQrContentDraft(qrId, activeDraftId, payload);
         result = await publishQrContentDraft(qrId, activeDraftId, baseVersion, key);
       } else {
-        const { updateQrContent } = await import('@/services/api/qr');
+        const { updateQrContent } = await import('@/features/qr/services/qrApi');
         result = await updateQrContent({
           id: qrId,
           content_type: payload.content_type,
@@ -636,7 +634,7 @@ export default function EditQrScreen() {
   }
 
   if (currentQuery.isLoading) {
-    return <View style={[styles.page, styles.centered]}><ActivityIndicator size="large" color={DS.navy} /><Text style={styles.muted}>Loading published QR content…</Text></View>;
+    return <View style={[styles.page, styles.centered]}><ActivityIndicator size="large" color={DS.navy} /><Text style={styles.muted}>Loading published QR contentâ€¦</Text></View>;
   }
 
   if (currentQuery.isError || !current) {
@@ -666,7 +664,7 @@ export default function EditQrScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.kicker}>PERMANENT QR</Text>
               <Text style={styles.heroTitle}>{current.content.title || form.title || 'Your QR code'}</Text>
-              <Text style={styles.bodyMuted}>ID {current.public_id} · Content version {current.content_version} · {current.status}</Text>
+              <Text style={styles.bodyMuted}>ID {current.public_id} Â· Content version {current.content_version} Â· {current.status}</Text>
             </View>
             <View style={styles.versionBadge}><Text style={styles.versionBadgeText}>v{current.content_version}</Text></View>
           </View>
@@ -679,12 +677,12 @@ export default function EditQrScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.sectionTitle}>Currently published</Text>
               <Text style={styles.cardTitle}>{current.content.title || 'Published content'}</Text>
-              <Text style={styles.bodyMuted}>{publishedType} · Version {current.content_version}</Text>
+              <Text style={styles.bodyMuted}>{publishedType} Â· Version {current.content_version}</Text>
               {current.description ? <Text style={styles.cardDescription}>{current.description}</Text> : null}
               {current.destination ? <Text numberOfLines={2} style={styles.urlPreview}>{current.destination}</Text> : null}
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Refresh published content" onPress={() => { void currentQuery.refetch(); }} style={styles.iconAction}>
-              <Text style={styles.actionText}>↻</Text>
+              <Text style={styles.actionText}>â†»</Text>
             </Pressable>
           </View>
         </View>
@@ -716,7 +714,7 @@ export default function EditQrScreen() {
             label="Content title *"
             value={form.title}
             onChangeText={(title) => updateForm({ title, content: { ...form.content, title } })}
-            placeholder={type === 'offer' ? '30% OFF – Weekend Sale' : 'Give this content a clear title'}
+            placeholder={type === 'offer' ? '30% OFF â€“ Weekend Sale' : 'Give this content a clear title'}
           />
           <FormField
             label="Description"
@@ -735,7 +733,7 @@ export default function EditQrScreen() {
                   return <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => updateContent({ discount_type: option })} style={[styles.choiceChip, selected && styles.choiceChipSelected]}><Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{option === 'percentage' ? 'Percentage' : 'Fixed amount'}</Text></Pressable>;
                 })}
               </View>
-              <FormField label="Discount value *" value={String(form.content.discount_value ?? '')} onChangeText={(discount_value) => updateContent({ discount_value })} placeholder={form.content.discount_type === 'fixed' ? '₹500' : '30'} inputProps={{ keyboardType: 'decimal-pad' }} />
+              <FormField label="Discount value *" value={String(form.content.discount_value ?? '')} onChangeText={(discount_value) => updateContent({ discount_value })} placeholder={form.content.discount_type === 'fixed' ? 'â‚¹500' : '30'} inputProps={{ keyboardType: 'decimal-pad' }} />
               <FormField label="Terms & conditions" value={String(form.content.terms || '')} onChangeText={(terms) => updateContent({ terms })} placeholder="Validity, minimum order, exclusions" inputProps={{ multiline: true, numberOfLines: 3 }} />
               <FormField label="Offer action URL (optional)" value={form.destination} onChangeText={(destination) => updateForm({ destination })} placeholder="https://yourshop.example/offer" inputProps={{ autoCapitalize: 'none', keyboardType: 'url' }} />
             </>
@@ -753,13 +751,13 @@ export default function EditQrScreen() {
                 <View key={`${file.file_id || file.file_url || 'new'}-${index}`} style={styles.fileBox}>
                   <MediaUploader
                     value={file.file_url}
-                    label={`${type === 'gallery' ? `Image ${index + 1}` : type === 'pdf' ? 'PDF document' : 'Menu file'} · upload first, publish after preview`}
+                    label={`${type === 'gallery' ? `Image ${index + 1}` : type === 'pdf' ? 'PDF document' : 'Menu file'} Â· upload first, publish after preview`}
                     helperText="The current customer page stays live until you publish this change."
                     onChange={(url, meta) => updateFile(index, url, meta)}
                   />
                 </View>
               ))}
-              {type === 'gallery' ? <Pressable accessibilityRole="button" onPress={ensureFileRow} style={styles.addRowButton}><Text style={styles.actionText}>＋ Add another image</Text></Pressable> : selectedFiles.length === 0 ? <Pressable accessibilityRole="button" onPress={ensureFileRow} style={styles.uploadPrompt}><Text style={styles.actionText}>＋ Choose a file to upload</Text></Pressable> : null}
+              {type === 'gallery' ? <Pressable accessibilityRole="button" onPress={ensureFileRow} style={styles.addRowButton}><Text style={styles.actionText}>ï¼‹ Add another image</Text></Pressable> : selectedFiles.length === 0 ? <Pressable accessibilityRole="button" onPress={ensureFileRow} style={styles.uploadPrompt}><Text style={styles.actionText}>ï¼‹ Choose a file to upload</Text></Pressable> : null}
             </>
           ) : null}
 
@@ -780,16 +778,16 @@ export default function EditQrScreen() {
                   <FormField label="Destination URL *" value={String(link.url || '')} onChangeText={(url) => updateLink(index, { url })} placeholder="https://example.com" inputProps={{ autoCapitalize: 'none', keyboardType: 'url' }} />
                 </View>
               ))}
-              <Pressable accessibilityRole="button" onPress={() => updateContent({ links: [...(form.content.links || []), { title: '', url: '', type: 'website', is_active: true }] })} style={styles.addRowButton}><Text style={styles.actionText}>＋ Add link</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => updateContent({ links: [...(form.content.links || []), { title: '', url: '', type: 'website', is_active: true }] })} style={styles.addRowButton}><Text style={styles.actionText}>ï¼‹ Add link</Text></Pressable>
             </>
           ) : null}
 
           {type === 'product_list' ? (
             <>
               <Text style={styles.helperText}>Choose products from your business catalogue. An external catalogue URL is optional.</Text>
-              {productsQuery.isLoading ? <ActivityIndicator size="small" color={DS.navy} /> : productsQuery.isError ? <Pressable onPress={() => { void productsQuery.refetch(); }} style={styles.retryButton}><Text style={styles.actionText}>Could not load products · Tap to retry</Text></Pressable> : productItems.length === 0 ? <Text style={styles.muted}>No products yet. Add products from the Catalogue screen or enter a catalogue link below.</Text> : productItems.map((product) => {
+              {productsQuery.isLoading ? <ActivityIndicator size="small" color={DS.navy} /> : productsQuery.isError ? <Pressable onPress={() => { void productsQuery.refetch(); }} style={styles.retryButton}><Text style={styles.actionText}>Could not load products Â· Tap to retry</Text></Pressable> : productItems.length === 0 ? <Text style={styles.muted}>No products yet. Add products from the Catalogue screen or enter a catalogue link below.</Text> : productItems.map((product) => {
                 const selected = (form.content.product_ids || []).includes(product.id);
-                return <Pressable key={product.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => toggleProduct(product.id)} style={[styles.productChoice, selected && styles.productChoiceSelected]}><View style={[styles.checkbox, selected && styles.checkboxSelected]}><Text style={styles.checkboxMark}>{selected ? '✓' : ''}</Text></View><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{product.name}</Text><Text style={styles.bodyMuted}>₹{product.salePrice || product.price} · {product.isAvailable ? 'Available' : 'Unavailable'}</Text></View></Pressable>;
+                return <Pressable key={product.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => toggleProduct(product.id)} style={[styles.productChoice, selected && styles.productChoiceSelected]}><View style={[styles.checkbox, selected && styles.checkboxSelected]}><Text style={styles.checkboxMark}>{selected ? 'âœ“' : ''}</Text></View><View style={{ flex: 1 }}><Text style={styles.cardTitle}>{product.name}</Text><Text style={styles.bodyMuted}>â‚¹{product.salePrice || product.price} Â· {product.isAvailable ? 'Available' : 'Unavailable'}</Text></View></Pressable>;
               })}
               <FormField label="External catalogue URL (optional)" value={form.destination} onChangeText={(destination) => updateForm({ destination })} placeholder="https://example.com/catalogue" inputProps={{ autoCapitalize: 'none', keyboardType: 'url' }} />
             </>
@@ -823,15 +821,15 @@ export default function EditQrScreen() {
           </Pressable>
           {scheduleDate || scheduleTime ? (
             <View style={styles.scheduleFields}>
-              <FormField label="Publish date · YYYY-MM-DD" value={scheduleDate} onChangeText={(value) => { setScheduleDate(value); setDirty(true); }} placeholder="2026-12-24" inputProps={{ autoCapitalize: 'none' }} />
-              <FormField label="Publish time · 24 hour" value={scheduleTime} onChangeText={(value) => { setScheduleTime(value); setDirty(true); }} placeholder="09:00" inputProps={{ autoCapitalize: 'none' }} />
+              <FormField label="Publish date Â· YYYY-MM-DD" value={scheduleDate} onChangeText={(value) => { setScheduleDate(value); setDirty(true); }} placeholder="2026-12-24" inputProps={{ autoCapitalize: 'none' }} />
+              <FormField label="Publish time Â· 24 hour" value={scheduleTime} onChangeText={(value) => { setScheduleTime(value); setDirty(true); }} placeholder="09:00" inputProps={{ autoCapitalize: 'none' }} />
               <Text style={styles.helperText}>Timezone: {localTimeZone()}</Text>
             </View>
           ) : null}
           <Text style={styles.fieldLabel}>Optional content expiry</Text>
           <View style={styles.inlineFields}>
-            <View style={{ flex: 1 }}><FormField label="Date · YYYY-MM-DD" value={expiryDate} onChangeText={(value) => { setExpiryDate(value); setDirty(true); }} placeholder="2026-12-31" inputProps={{ autoCapitalize: 'none' }} /></View>
-            <View style={{ flex: 1 }}><FormField label="Time · 24 hour" value={expiryTime} onChangeText={(value) => { setExpiryTime(value); setDirty(true); }} placeholder="23:59" inputProps={{ autoCapitalize: 'none' }} /></View>
+            <View style={{ flex: 1 }}><FormField label="Date Â· YYYY-MM-DD" value={expiryDate} onChangeText={(value) => { setExpiryDate(value); setDirty(true); }} placeholder="2026-12-31" inputProps={{ autoCapitalize: 'none' }} /></View>
+            <View style={{ flex: 1 }}><FormField label="Time Â· 24 hour" value={expiryTime} onChangeText={(value) => { setExpiryTime(value); setDirty(true); }} placeholder="23:59" inputProps={{ autoCapitalize: 'none' }} /></View>
           </View>
           {expiryDate || expiryTime ? <Text style={styles.helperText}>After expiry, this permanent QR shows the business fallback page.</Text> : null}
         </View>
@@ -839,30 +837,30 @@ export default function EditQrScreen() {
         <View style={styles.previewCard}>
           <Text style={styles.kicker}>CUSTOMER PAGE PREVIEW</Text>
           <Text style={styles.previewTitle}>{form.title || 'Your content title'}</Text>
-          <Text style={styles.previewMeta}>{contentLabel(type)} · Version {baseVersion + 1}</Text>
+          <Text style={styles.previewMeta}>{contentLabel(type)} Â· Version {baseVersion + 1}</Text>
           <Text style={styles.cardDescription}>{form.description || 'Customers will see this when they scan the same printed QR code.'}</Text>
           {form.destination ? <Text numberOfLines={2} style={styles.urlPreview}>{form.destination}</Text> : null}
           {type === 'offer' && form.content.discount_value ? <Text style={styles.discountPreview}>{form.content.discount_value}{form.content.discount_type === 'fixed' ? ' OFF' : '% OFF'}</Text> : null}
-          {type === 'multiple_links' ? (form.content.links || []).filter((link: any) => link.title).map((link: any, index: number) => <Text key={`preview-${index}`} style={styles.previewLink}>↗ {link.title}</Text>) : null}
+          {type === 'multiple_links' ? (form.content.links || []).filter((link: any) => link.title).map((link: any, index: number) => <Text key={`preview-${index}`} style={styles.previewLink}>â†— {link.title}</Text>) : null}
         </View>
 
         <View style={styles.comparisonRow}>
           <Pressable accessibilityRole="button" onPress={() => setShowPreview(true)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Preview changes</Text></Pressable>
-          <AppButton label={saving ? 'Saving…' : 'Save draft'} variant="secondary" disabled={saving} onPress={() => { selectionHaptic(); void saveDraft(); }} containerStyle={styles.equalButton} />
+          <AppButton label={saving ? 'Savingâ€¦' : 'Save draft'} variant="secondary" disabled={saving} onPress={() => { selectionHaptic(); void saveDraft(); }} containerStyle={styles.equalButton} />
         </View>
         {publicationMode === 'scheduled' ? (
-          <AppButton disabled={saving} label={saving ? 'Scheduling…' : 'Review scheduled update'} trailing="◷" onPress={() => { selectionHaptic(); setConfirmAction('schedule'); }} />
-        ) : <AppButton disabled={saving} label={saving ? 'Publishing…' : 'Publish changes'} trailing="✓" onPress={() => { selectionHaptic(); setConfirmAction('publish'); }} />}
+          <AppButton disabled={saving} label={saving ? 'Schedulingâ€¦' : 'Review scheduled update'} trailing="â—·" onPress={() => { selectionHaptic(); setConfirmAction('schedule'); }} />
+        ) : <AppButton disabled={saving} label={saving ? 'Publishingâ€¦' : 'Publish changes'} trailing="âœ“" onPress={() => { selectionHaptic(); setConfirmAction('publish'); }} />}
 
         {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
         {notice ? <Text accessibilityRole="alert" style={styles.successText}>{notice}</Text> : null}
-        {offlineSaveState !== 'idle' ? <Text accessibilityRole="status" style={styles.helperText}>{offlineSaveState === 'saving' ? 'Saving a local recovery copy…' : offlineSaveState === 'saved' ? 'A recovery copy is saved on this device.' : 'Local recovery storage is unavailable. Keep this screen open until you save the draft.'}</Text> : null}
+        {offlineSaveState !== 'idle' ? <Text accessibilityRole="status" style={styles.helperText}>{offlineSaveState === 'saving' ? 'Saving a local recovery copyâ€¦' : offlineSaveState === 'saved' ? 'A recovery copy is saved on this device.' : 'Local recovery storage is unavailable. Keep this screen open until you save the draft.'}</Text> : null}
 
         <View style={styles.sectionCard}>
           <View style={styles.rowBetween}><Text style={styles.sectionTitle}>Saved drafts</Text><Pressable accessibilityRole="button" onPress={() => { void draftsQuery.refetch(); }} style={styles.refreshAction}><Text style={styles.actionText}>Refresh</Text></Pressable></View>
-          {draftsQuery.isLoading ? <ActivityIndicator size="small" color={DS.navy} /> : draftsQuery.isError ? <Pressable onPress={() => { void draftsQuery.refetch(); }} style={styles.retryButton}><Text style={styles.actionText}>Could not load drafts · Tap to retry</Text></Pressable> : drafts.length === 0 ? <Text style={styles.muted}>No saved drafts yet.</Text> : drafts.map((draft) => (
+          {draftsQuery.isLoading ? <ActivityIndicator size="small" color={DS.navy} /> : draftsQuery.isError ? <Pressable onPress={() => { void draftsQuery.refetch(); }} style={styles.retryButton}><Text style={styles.actionText}>Could not load drafts Â· Tap to retry</Text></Pressable> : drafts.length === 0 ? <Text style={styles.muted}>No saved drafts yet.</Text> : drafts.map((draft) => (
             <View key={draft.id} style={[styles.savedItem, activeDraftId === draft.id && styles.savedItemActive]}>
-              <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{draft.title}</Text><Text style={styles.bodyMuted}>{contentLabel(draft.contentType)} · Based on v{draft.baseVersion}</Text><Text style={styles.bodyMuted}>{new Date(draft.updatedAt).toLocaleString()}</Text></View>
+              <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{draft.title}</Text><Text style={styles.bodyMuted}>{contentLabel(draft.contentType)} Â· Based on v{draft.baseVersion}</Text><Text style={styles.bodyMuted}>{new Date(draft.updatedAt).toLocaleString()}</Text></View>
               <View style={styles.savedActions}><Pressable accessibilityRole="button" onPress={() => loadDraft(draft)} style={styles.miniButton}><Text style={styles.actionText}>Edit</Text></Pressable><Pressable accessibilityRole="button" onPress={() => { void publishSavedDraft(draft); }} style={styles.miniButton}><Text style={styles.actionText}>Publish</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Delete draft ${draft.title}`} onPress={() => { void removeDraft(draft.id); }} style={styles.miniButton}><Text style={styles.removeText}>Delete</Text></Pressable></View>
             </View>
           ))}
@@ -870,9 +868,9 @@ export default function EditQrScreen() {
 
         <View style={styles.sectionCard}>
           <View style={styles.rowBetween}><Text style={styles.sectionTitle}>Upcoming updates</Text><Pressable accessibilityRole="button" onPress={() => { void schedulesQuery.refetch(); }} style={styles.refreshAction}><Text style={styles.actionText}>Refresh</Text></Pressable></View>
-          {schedulesQuery.isLoading ? <ActivityIndicator size="small" color={DS.navy} /> : schedulesQuery.isError ? <Pressable onPress={() => { void schedulesQuery.refetch(); }} style={styles.retryButton}><Text style={styles.actionText}>Could not load schedules · Tap to retry</Text></Pressable> : schedules.filter((item) => ['scheduled', 'processing', 'failed'].includes(item.status)).length === 0 ? <Text style={styles.muted}>No upcoming updates scheduled.</Text> : schedules.filter((item) => ['scheduled', 'processing', 'failed'].includes(item.status)).map((schedule) => (
+          {schedulesQuery.isLoading ? <ActivityIndicator size="small" color={DS.navy} /> : schedulesQuery.isError ? <Pressable onPress={() => { void schedulesQuery.refetch(); }} style={styles.retryButton}><Text style={styles.actionText}>Could not load schedules Â· Tap to retry</Text></Pressable> : schedules.filter((item) => ['scheduled', 'processing', 'failed'].includes(item.status)).length === 0 ? <Text style={styles.muted}>No upcoming updates scheduled.</Text> : schedules.filter((item) => ['scheduled', 'processing', 'failed'].includes(item.status)).map((schedule) => (
             <View key={schedule.id} style={styles.savedItem}>
-              <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{schedule.title}</Text><Text style={styles.bodyMuted}>{contentLabel(schedule.contentType)} · {new Date(schedule.publishAt).toLocaleString()}</Text><Text style={schedule.status === 'failed' ? styles.removeText : styles.bodyMuted}>{schedule.status === 'failed' ? `Needs attention · ${schedule.failureReason}` : 'Scheduled · Same permanent QR'}</Text></View>
+              <View style={{ flex: 1 }}><Text style={styles.cardTitle}>{schedule.title}</Text><Text style={styles.bodyMuted}>{contentLabel(schedule.contentType)} Â· {new Date(schedule.publishAt).toLocaleString()}</Text><Text style={schedule.status === 'failed' ? styles.removeText : styles.bodyMuted}>{schedule.status === 'failed' ? `Needs attention Â· ${schedule.failureReason}` : 'Scheduled Â· Same permanent QR'}</Text></View>
               {schedule.status === 'scheduled' ? <Pressable accessibilityRole="button" onPress={() => { void cancelSchedule(schedule); }} style={styles.miniButton}><Text style={styles.removeText}>Cancel</Text></Pressable> : null}
             </View>
           ))}
@@ -884,8 +882,8 @@ export default function EditQrScreen() {
           <View style={styles.modalHandle} /><Text style={styles.modalTitle}>Before and after</Text>
           <Text style={styles.modalSub}>Compare what customers see now with the draft you are preparing.</Text>
           <View style={styles.compareCards}>
-            <View style={styles.compareCard}><Text style={styles.kicker}>CURRENT · v{current.content_version}</Text><Text style={styles.cardTitle}>{currentCard?.title || 'Published content'}</Text><Text style={styles.bodyMuted}>{contentLabel(current.content_type)}</Text><Text style={styles.cardDescription}>{currentCard?.description || 'No description'}</Text><Text numberOfLines={2} style={styles.urlPreview}>{currentCard?.destination || 'No destination URL'}</Text></View>
-            <View style={[styles.compareCard, styles.compareCardNext]}><Text style={styles.kicker}>NEW · v{baseVersion + 1}</Text><Text style={styles.cardTitle}>{form.title || 'Untitled content'}</Text><Text style={styles.bodyMuted}>{contentLabel(form.contentType)}</Text><Text style={styles.cardDescription}>{form.description || 'No description yet'}</Text><Text numberOfLines={2} style={styles.urlPreview}>{form.destination || 'No destination URL'}</Text></View>
+            <View style={styles.compareCard}><Text style={styles.kicker}>CURRENT Â· v{current.content_version}</Text><Text style={styles.cardTitle}>{currentCard?.title || 'Published content'}</Text><Text style={styles.bodyMuted}>{contentLabel(current.content_type)}</Text><Text style={styles.cardDescription}>{currentCard?.description || 'No description'}</Text><Text numberOfLines={2} style={styles.urlPreview}>{currentCard?.destination || 'No destination URL'}</Text></View>
+            <View style={[styles.compareCard, styles.compareCardNext]}><Text style={styles.kicker}>NEW Â· v{baseVersion + 1}</Text><Text style={styles.cardTitle}>{form.title || 'Untitled content'}</Text><Text style={styles.bodyMuted}>{contentLabel(form.contentType)}</Text><Text style={styles.cardDescription}>{form.description || 'No description yet'}</Text><Text numberOfLines={2} style={styles.urlPreview}>{form.destination || 'No destination URL'}</Text></View>
           </View>
           <Text style={styles.lockedNote}>The permanent URL {current.permanent_url} stays unchanged.</Text>
           <AppButton label="Close preview" onPress={() => setShowPreview(false)} containerStyle={{ marginTop: 16 }} />
@@ -895,10 +893,10 @@ export default function EditQrScreen() {
       <Modal transparent visible={confirmAction !== null} animationType="slide" onRequestClose={() => setConfirmAction(null)}>
         <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
           <View style={styles.modalHandle} /><Text style={styles.modalTitle}>{confirmAction === 'schedule' ? 'Confirm scheduled update' : 'Publish content changes?'}</Text>
-          <Text style={styles.modalSub}>{confirmAction === 'schedule' ? `“${form.title || 'Untitled content'}” will publish at ${scheduleDate} ${scheduleTime} (${localTimeZone()}).` : `“${form.title || 'Untitled content'}” will replace the published ${publishedType.toLowerCase()} for customers.`}</Text>
+          <Text style={styles.modalSub}>{confirmAction === 'schedule' ? `â€œ${form.title || 'Untitled content'}â€ will publish at ${scheduleDate} ${scheduleTime} (${localTimeZone()}).` : `â€œ${form.title || 'Untitled content'}â€ will replace the published ${publishedType.toLowerCase()} for customers.`}</Text>
           <View style={styles.noticeBox}><Text style={styles.noticeBoxText}>Your printed QR and permanent URL will not change. {confirmAction === 'schedule' ? 'Customers keep seeing the current version until the scheduled time.' : 'The content changes only after the server confirms the update.'}</Text></View>
           {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
-          <AppButton disabled={saving} label={saving ? 'Please wait…' : confirmAction === 'schedule' ? 'Save schedule' : 'Confirm and publish'} onPress={() => { selectionHaptic(); confirmActionNow(); }} containerStyle={{ marginTop: 14 }} />
+          <AppButton disabled={saving} label={saving ? 'Please waitâ€¦' : confirmAction === 'schedule' ? 'Save schedule' : 'Confirm and publish'} onPress={() => { selectionHaptic(); confirmActionNow(); }} containerStyle={{ marginTop: 14 }} />
           <Pressable accessibilityRole="button" disabled={saving} onPress={() => setConfirmAction(null)} style={styles.secondaryAction}><Text style={styles.actionText}>Go back and review</Text></Pressable>
         </View></View>
       </Modal>
@@ -907,7 +905,7 @@ export default function EditQrScreen() {
         <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
           <View style={styles.modalHandle} /><Text style={styles.modalTitle}>Another device published first</Text>
           <Text style={styles.modalSub}>{errorMessage || 'Your draft is preserved. Compare the latest published version before deciding what to do.'}</Text>
-          {latestConflictContent ? <View style={styles.compareCard}><Text style={styles.kicker}>LATEST PUBLISHED · v{latestConflictContent.content_version}</Text><Text style={styles.cardTitle}>{latestConflictContent.content.title || 'Published content'}</Text><Text style={styles.bodyMuted}>{contentLabel(latestConflictContent.content_type)}</Text><Text style={styles.cardDescription}>{latestConflictContent.description}</Text><Text numberOfLines={2} style={styles.urlPreview}>{latestConflictContent.destination}</Text></View> : null}
+          {latestConflictContent ? <View style={styles.compareCard}><Text style={styles.kicker}>LATEST PUBLISHED Â· v{latestConflictContent.content_version}</Text><Text style={styles.cardTitle}>{latestConflictContent.content.title || 'Published content'}</Text><Text style={styles.bodyMuted}>{contentLabel(latestConflictContent.content_type)}</Text><Text style={styles.cardDescription}>{latestConflictContent.description}</Text><Text numberOfLines={2} style={styles.urlPreview}>{latestConflictContent.destination}</Text></View> : null}
           <Pressable accessibilityRole="button" onPress={loadLatestAndDiscardEdits} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Load latest content</Text></Pressable>
           <AppButton label="Keep my changes and use latest version as base" onPress={() => { void rebaseMyEdits(); }} containerStyle={{ marginTop: 8 }} />
           <Pressable accessibilityRole="button" onPress={() => setShowConflict(false)} style={styles.secondaryAction}><Text style={styles.actionText}>Keep editing without rebasing</Text></Pressable>
@@ -960,7 +958,7 @@ const styles = StyleSheet.create({
   kicker: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 10, letterSpacing: 1 },
   heroTitle: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 20, marginTop: 5 },
   bodyMuted: { color: '#64748B', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12, lineHeight: 18 },
-  versionBadge: { minWidth: 46, minHeight: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: '#BEF264' },
+  versionBadge: { minWidth: 46, minHeight: 48, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: '#BEF264' },
   versionBadgeText: { color: '#111827', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 13 },
   permanentUrl: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12, backgroundColor: '#263244', padding: 12, borderRadius: 10 },
   lockedNote: { color: '#D9F99D', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12, lineHeight: 18 },
@@ -978,7 +976,7 @@ const styles = StyleSheet.create({
   typeLabelSelected: { color: '#FFFFFF' },
   fieldLabel: { color: '#111827', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
   inlineOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choiceChip: { minHeight: 44, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: '#D1D5DB', paddingHorizontal: 14 },
+  choiceChip: { minHeight: 48, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: '#D1D5DB', paddingHorizontal: 14 },
   choiceChipSelected: { borderColor: '#111827', backgroundColor: '#111827' },
   choiceText: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   choiceTextSelected: { color: '#BEF264' },
@@ -1019,7 +1017,7 @@ const styles = StyleSheet.create({
   savedItem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderColor: '#E5E7EB' },
   savedItemActive: { backgroundColor: '#F7FEE7', borderRadius: 10, paddingHorizontal: 8 },
   savedActions: { alignItems: 'flex-end', gap: 1 },
-  miniButton: { minWidth: 48, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7 },
+  miniButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7 },
   refreshAction: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   muted: { color: '#64748B', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 13, lineHeight: 18 },
   iconAction: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ECFCCB', borderRadius: 12 },

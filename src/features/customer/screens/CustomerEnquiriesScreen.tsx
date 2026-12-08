@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +14,8 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getCustomerEnquiries, type CustomerEnquiry } from '@/services/api/merchantModules';
+import { getCustomerEnquiries } from '@/features/offers/services/merchantModulesApi';
+import type { CustomerEnquiry } from '@/types/merchantModules';
 import { AppHeader } from '@/shared/components/app-header';
 import { router } from '@/shared/utils/navigation';
 
@@ -84,26 +85,26 @@ export default function CustomerEnquiriesScreen() {
             value={searchText}
           />
           <Text style={styles.privacyNote}>
-            Use contact details only to respond to the customer’s enquiry. Marketing consent is not collected here.
+            Use contact details only to respond to the customerâ€™s enquiry. Marketing consent is not collected here.
           </Text>
         </View>
 
         {enquiriesQuery.isLoading ? (
           <View style={styles.stateCard} accessibilityRole="progressbar">
             <ActivityIndicator color="#365314" size="large" />
-            <Text style={styles.stateText}>Loading customer enquiries…</Text>
+            <Text style={styles.stateText}>Loading customer enquiriesâ€¦</Text>
           </View>
         ) : enquiriesQuery.isError ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => void enquiriesQuery.refetch()}
             style={({ pressed }) => [styles.stateCard, pressed && styles.pressed]}>
-            <Text style={styles.stateTitle}>Couldn’t load your enquiries</Text>
+            <Text style={styles.stateTitle}>Couldnâ€™t load your enquiries</Text>
             <Text style={styles.stateText}>Tap to retry. Your inbox will refresh from the server.</Text>
           </Pressable>
         ) : enquiries.length === 0 ? (
           <View style={styles.stateCard}>
-            <Text style={styles.emptyIcon}>✉</Text>
+            <Text style={styles.emptyIcon}>âœ‰</Text>
             <Text style={styles.stateTitle}>{search ? 'No matching enquiries' : 'Your inbox is clear'}</Text>
             <Text style={styles.stateText}>
               {search
@@ -154,7 +155,7 @@ export default function CustomerEnquiriesScreen() {
             <Text style={styles.websiteTitle}>Manage your public catalogue</Text>
             <Text style={styles.websiteSub}>Update products and customer page settings</Text>
           </View>
-          <Text style={styles.websiteArrow}>›</Text>
+          <Text style={styles.websiteArrow}>â€º</Text>
         </Pressable>
       </ScrollView>
     </View>

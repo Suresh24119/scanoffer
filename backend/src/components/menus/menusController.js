@@ -3,6 +3,15 @@ import { getPlanById } from '../../config/plans.js';
 import { checkQrEligibility } from '../../service/subscription/index.js';
 import { cleanString } from '../../utils/helpers.js';
 
+function isSafeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function safeJson(str, fallback = []) {
   try {
     return str ? JSON.parse(str) : fallback;
@@ -56,17 +65,6 @@ export const createMenu = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id, business_name FROM business_profiles WHERE user_id = ?').get(req.userId);
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
 
-  const eligibility = await checkQrEligibility(db, req.userId);
-  const plan = getPlanById(eligibility.plan_id);
-  const countRow = await db.prepare("SELECT COUNT(*) AS total FROM menus WHERE business_id = ? AND status != 'archived'").get(business.id);
-  if (Number(countRow?.total || 0) >= (plan.menuLimit || 1)) {
-    return res.status(403).json({
-      success: false,
-      code: 'MENU_LIMIT_REACHED',
-      error: `Your ${plan.name} plan allows up to ${plan.menuLimit} digital menu(s). Upgrade to create more.`,
-    });
-  }
-
   const name = cleanString(req.body?.name, 150) || `${business.business_name} Menu`;
   const description = cleanString(req.body?.description, 400) || 'Freshly prepared dishes & beverages';
   const currency = cleanString(req.body?.currency, 10) || 'INR';
@@ -74,23 +72,58 @@ export const createMenu = async (req, res, _next, db) => {
   const logoUrl = cleanString(req.body?.logoUrl || req.body?.logo_url, 500) || '';
   const qrCodeId = cleanString(req.body?.qrCodeId || req.body?.qr_code_id, 80) || '';
   const themeJson = JSON.stringify(req.body?.theme || { background_color: '#111827', accent_color: '#BEF264' });
+  if (logoUrl && !isSafeHttpUrl(logoUrl)) {
+    return res.status(400).json({ success: false, code: 'INVALID_LOGO_URL', error: 'Logo links must use a valid http or https URL.' });
+  }
 
   const id = randomUUID();
   const nowIso = new Date().toISOString();
 
-  await db
-    .prepare(`
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+    await db.prepare(`SELECT id FROM business_profiles WHERE id = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`).get(business.id);
+    const eligibility = await checkQrEligibility(db, req.userId);
+    const plan = getPlanById(eligibility.plan_id);
+    const countRow = await db.prepare("SELECT COUNT(*) AS total FROM menus WHERE business_id = ? AND status != 'archived'").get(business.id);
+    if (Number(countRow?.total || 0) >= (plan.menuLimit || 1)) {
+      await db.exec('ROLLBACK');
+      return res.status(403).json({
+        success: false,
+        code: 'MENU_LIMIT_REACHED',
+        error: `Your ${plan.name} plan allows up to ${plan.menuLimit} digital menu(s). Upgrade to create more.`,
+      });
+    }
+
+    if (qrCodeId) {
+      const qr = await db.prepare(`
+        SELECT id FROM qr_codes WHERE id = ? AND business_id = ? AND is_archived = 0
+        ${db.isPostgres ? 'FOR UPDATE' : ''}
+      `).get(qrCodeId, business.id);
+      if (!qr) {
+        await db.exec('ROLLBACK');
+        return res.status(404).json({ success: false, code: 'QR_NOT_FOUND', error: 'Choose an active QR code from this business.' });
+      }
+      const linkedMenu = await db.prepare("SELECT id FROM menus WHERE qr_code_id = ? AND status != 'archived'").get(qrCodeId);
+      if (linkedMenu) {
+        await db.exec('ROLLBACK');
+        return res.status(409).json({ success: false, code: 'QR_ALREADY_HAS_MENU', error: 'This QR code is already linked to a menu.' });
+      }
+    }
+
+    await db.prepare(`
       INSERT INTO menus (id, business_id, qr_code_id, name, description, currency, language, logo_url, theme_json, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-    `)
-    .run(id, business.id, qrCodeId, name, description, currency, language, logoUrl, themeJson, nowIso, nowIso);
+    `).run(id, business.id, qrCodeId, name, description, currency, language, logoUrl, themeJson, nowIso, nowIso);
 
-  // Seed default categories so merchant can start adding items right away
-  const defaultCats = ['Pizza', 'Burger', 'Beverages', 'Desserts'];
-  for (let i = 0; i < defaultCats.length; i += 1) {
-    await db
-      .prepare('INSERT INTO menu_categories (id, menu_id, name, description, sort_order, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
-      .run(randomUUID(), id, defaultCats[i], '', i + 1, nowIso);
+    const defaultCats = ['Pizza', 'Burger', 'Beverages', 'Desserts'];
+    for (let i = 0; i < defaultCats.length; i += 1) {
+      await db.prepare('INSERT INTO menu_categories (id, menu_id, name, description, sort_order, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+        .run(randomUUID(), id, defaultCats[i], '', i + 1, nowIso);
+    }
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw error;
   }
 
   return res.status(201).json({
@@ -98,6 +131,57 @@ export const createMenu = async (req, res, _next, db) => {
     message: 'Menu created successfully',
     data: { id, name, description, currency, language, logoUrl, qrCodeId, status: 'active' },
   });
+};
+
+export const linkMenuQr = async (req, res, _next, db) => {
+  const business = await db.prepare('SELECT id FROM business_profiles WHERE user_id = ?').get(req.userId);
+  if (!business) return res.status(404).json({ success: false, error: 'Business profile not found.' });
+
+  const qrCodeId = cleanString(req.body?.qrCodeId || req.body?.qr_code_id, 80);
+  if (!qrCodeId) return res.status(400).json({ success: false, error: 'Choose a QR code to link.' });
+
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+    const menu = await db.prepare("SELECT id, qr_code_id AS qrCodeId FROM menus WHERE id = ? AND business_id = ? AND status != 'archived'")
+      .get(req.params.id, business.id);
+    if (!menu) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ success: false, error: 'Menu not found.' });
+    }
+
+    const qr = await db.prepare(`
+      SELECT q.id, q.status, q.is_archived AS isArchived, COALESCE(c.content_type, 'offer') AS contentType
+      FROM qr_codes q LEFT JOIN qr_contents c ON c.qr_id = q.id
+      WHERE q.id = ? AND q.business_id = ?
+    `).get(qrCodeId, business.id);
+    if (!qr || qr.status !== 'active' || Number(qr.isArchived || 0) !== 0) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ success: false, error: 'Choose an active QR code from this business.' });
+    }
+    if (qr.contentType !== 'menu') {
+      await db.exec('ROLLBACK');
+      return res.status(400).json({ success: false, error: 'Only a menu QR code can be linked to a digital menu.' });
+    }
+
+    const alreadyLinked = await db.prepare("SELECT id FROM menus WHERE qr_code_id = ? AND status != 'archived' AND id != ?")
+      .get(qrCodeId, menu.id);
+    if (alreadyLinked) {
+      await db.exec('ROLLBACK');
+      return res.status(409).json({ success: false, error: 'This QR code is already linked to another menu.' });
+    }
+    if (menu.qrCodeId && menu.qrCodeId !== qrCodeId) {
+      await db.exec('ROLLBACK');
+      return res.status(409).json({ success: false, error: 'This menu is already linked to a different QR code.' });
+    }
+
+    await db.prepare('UPDATE menus SET qr_code_id = ?, updated_at = ? WHERE id = ? AND business_id = ?')
+      .run(qrCodeId, new Date().toISOString(), menu.id, business.id);
+    await db.exec('COMMIT');
+    return res.json({ success: true, data: { menuId: menu.id, qrCodeId } });
+  } catch (error) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw error;
+  }
 };
 
 export const getMenuDetails = async (req, res, _next, db) => {
@@ -151,28 +235,50 @@ export const createCategory = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id FROM business_profiles WHERE user_id = ?').get(req.userId);
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
 
-  const menu = await db.prepare('SELECT id FROM menus WHERE id = ? AND business_id = ?').get(req.params.id, business.id);
+  const menu = await db.prepare('SELECT id FROM menus WHERE id = ? AND business_id = ? AND status != \'archived\'').get(req.params.id, business.id);
   if (!menu) return res.status(404).json({ error: 'Menu not found.' });
 
   const name = cleanString(req.body?.name, 100);
   if (!name) return res.status(400).json({ error: 'Category name is required.' });
 
-  const eligibility = await checkQrEligibility(db, req.userId);
-  const plan = getPlanById(eligibility.plan_id);
-  const countRow = await db.prepare('SELECT COUNT(*) AS total FROM menu_categories WHERE menu_id = ?').get(menu.id);
-  if ((countRow?.total || 0) >= (plan.categoriesPerMenu || 5)) {
-    return res.status(403).json({
-      success: false,
-      code: 'CATEGORY_LIMIT_REACHED',
-      error: `Your ${plan.name} plan allows up to ${plan.categoriesPerMenu} categories per menu.`,
-    });
-  }
-
   const id = randomUUID();
   const nowIso = new Date().toISOString();
-  await db
-    .prepare('INSERT INTO menu_categories (id, menu_id, name, description, sort_order, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
-    .run(id, menu.id, name, cleanString(req.body?.description, 250), (countRow?.total || 0) + 1, nowIso);
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+    const lockedMenu = await db.prepare(`SELECT id FROM menus WHERE id = ? AND business_id = ? AND status != 'archived' ${db.isPostgres ? 'FOR UPDATE' : ''}`)
+      .get(menu.id, business.id);
+    if (!lockedMenu) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'Menu not found.' });
+    }
+
+    const eligibility = await checkQrEligibility(db, req.userId);
+    const plan = getPlanById(eligibility.plan_id);
+    const countRow = await db.prepare('SELECT COUNT(*) AS total FROM menu_categories WHERE menu_id = ?').get(menu.id);
+    const categoryCount = Number(countRow?.total || 0);
+    if (categoryCount >= (plan.categoriesPerMenu || 5)) {
+      await db.exec('ROLLBACK');
+      return res.status(403).json({
+        success: false,
+        code: 'CATEGORY_LIMIT_REACHED',
+        error: `Your ${plan.name} plan allows up to ${plan.categoriesPerMenu} categories per menu.`,
+      });
+    }
+
+    const duplicate = await db.prepare('SELECT id FROM menu_categories WHERE menu_id = ? AND LOWER(name) = LOWER(?)')
+      .get(menu.id, name);
+    if (duplicate) {
+      await db.exec('ROLLBACK');
+      return res.status(409).json({ success: false, code: 'CATEGORY_ALREADY_EXISTS', error: 'A category with this name already exists in the menu.' });
+    }
+
+    await db.prepare('INSERT INTO menu_categories (id, menu_id, name, description, sort_order, is_active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+      .run(id, menu.id, name, cleanString(req.body?.description, 250), categoryCount + 1, nowIso);
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw error;
+  }
 
   return res.status(201).json({ success: true, data: { id, menuId: menu.id, name, isActive: true } });
 };
@@ -206,59 +312,65 @@ export const addMenuItem = async (req, res, _next, db) => {
 
   if (!name) return res.status(400).json({ error: 'Food item name is required.' });
   if (!categoryId) return res.status(400).json({ error: 'Category is required.' });
-  if (price < 0) return res.status(400).json({ error: 'Price cannot be negative.' });
-  if (salePrice !== null && (salePrice < 0 || salePrice > price)) {
+  if (!Number.isFinite(price) || price < 0 || price > 1_000_000_000) return res.status(400).json({ error: 'Enter a valid non-negative item price.' });
+  if (salePrice !== null && (!Number.isFinite(salePrice) || salePrice < 0 || salePrice > price)) {
     return res.status(400).json({ error: 'Discount price must be between 0 and regular price.' });
   }
 
-  const eligibility = await checkQrEligibility(db, req.userId);
-  const plan = getPlanById(eligibility.plan_id);
-  const countRow = await db.prepare('SELECT COUNT(*) AS total FROM menu_items WHERE menu_id = ?').get(menu.id);
-  if (Number(countRow?.total || 0) >= (plan.itemsPerMenu || 15)) {
-    return res.status(403).json({
-      success: false,
-      code: 'MENU_ITEM_LIMIT_REACHED',
-      error: `Your ${plan.name} plan allows up to ${plan.itemsPerMenu} food items per menu. Upgrade your plan to add more.`,
-      data: {
-        plan_id: plan.id,
-        plan_name: plan.name,
-        items_per_menu: plan.itemsPerMenu,
-        show_upgrade_modal: true,
-      },
-    });
-  }
-
   const allowedTypes = new Set(['veg', 'non_veg', 'vegan', 'egg']);
-  const foodType = allowedTypes.has(body.foodType || body.food_type) ? (body.foodType || body.food_type) : 'veg';
+  const requestedFoodType = body.foodType || body.food_type || 'veg';
+  if (!allowedTypes.has(requestedFoodType)) return res.status(400).json({ error: 'Choose a supported food type.' });
+  const foodType = requestedFoodType;
+  const imageUrl = cleanString(body.imageUrl || body.image_url, 500);
+  if (imageUrl && !isSafeHttpUrl(imageUrl)) return res.status(400).json({ error: 'Item images must use a valid http or https URL.' });
+  const variantsJson = JSON.stringify(Array.isArray(body.variants) ? body.variants.slice(0, 50) : []);
+  const addonsJson = JSON.stringify(Array.isArray(body.addons) ? body.addons.slice(0, 50) : []);
+  if (variantsJson.length > 20_000 || addonsJson.length > 20_000) return res.status(413).json({ error: 'Menu item options are too large.' });
   const id = randomUUID();
   const nowIso = new Date().toISOString();
 
-  await db
-    .prepare(`
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+    const lockedMenu = await db.prepare(`SELECT id FROM menus WHERE id = ? AND business_id = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`)
+      .get(menu.id, business.id);
+    if (!lockedMenu) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'Menu not found.' });
+    }
+    const category = await db.prepare('SELECT id FROM menu_categories WHERE id = ? AND menu_id = ? AND is_active = 1')
+      .get(categoryId, menu.id);
+    if (!category) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'Choose an active category from this menu.' });
+    }
+    const eligibility = await checkQrEligibility(db, req.userId);
+    const plan = getPlanById(eligibility.plan_id);
+    const countRow = await db.prepare('SELECT COUNT(*) AS total FROM menu_items WHERE menu_id = ?').get(menu.id);
+    if (Number(countRow?.total || 0) >= (plan.itemsPerMenu || 15)) {
+      await db.exec('ROLLBACK');
+      return res.status(403).json({
+        success: false,
+        code: 'MENU_ITEM_LIMIT_REACHED',
+        error: `Your ${plan.name} plan allows up to ${plan.itemsPerMenu} food items per menu. Upgrade your plan to add more.`,
+        data: { plan_id: plan.id, plan_name: plan.name, items_per_menu: plan.itemsPerMenu, show_upgrade_modal: true },
+      });
+    }
+    await db.prepare(`
       INSERT INTO menu_items (
         id, menu_id, category_id, name, description, price, sale_price, food_type,
         image_url, is_available, is_bestseller, variants_json, addons_json, sort_order, created_at, updated_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    .run(
-      id,
-      menu.id,
-      categoryId,
-      name,
-      cleanString(body.description, 400),
-      price,
-      salePrice,
-      foodType,
-      cleanString(body.imageUrl || body.image_url, 500),
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, menu.id, categoryId, name, cleanString(body.description, 400), price, salePrice, foodType, imageUrl,
       body.isAvailable === false || body.is_available === false ? 0 : 1,
       body.isBestseller || body.is_bestseller ? 1 : 0,
-      JSON.stringify(Array.isArray(body.variants) ? body.variants : []),
-      JSON.stringify(Array.isArray(body.addons) ? body.addons : []),
-      (countRow?.total || 0) + 1,
-      nowIso,
-      nowIso
+      variantsJson, addonsJson, Number(countRow?.total || 0) + 1, nowIso, nowIso
     );
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw error;
+  }
 
   const inserted = await db
     .prepare(`
@@ -301,6 +413,20 @@ export const updateMenuItem = async (req, res, _next, db) => {
     body.isAvailable !== undefined ? (body.isAvailable ? 1 : 0) : item.is_available;
   const isBestseller =
     body.isBestseller !== undefined ? (body.isBestseller ? 1 : 0) : item.is_bestseller;
+
+  if (!Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
+    return res.status(400).json({ error: 'Enter a valid non-negative item price.' });
+  }
+  if (salePrice !== null && (!Number.isFinite(Number(salePrice)) || Number(salePrice) < 0 || Number(salePrice) > price)) {
+    return res.status(400).json({ error: 'Discount price must be between 0 and regular price.' });
+  }
+  if (!new Set(['veg', 'non_veg', 'vegan', 'egg']).has(foodType)) {
+    return res.status(400).json({ error: 'Choose a supported food type.' });
+  }
+  const category = await db.prepare('SELECT id FROM menu_categories WHERE id = ? AND menu_id = ? AND is_active = 1')
+    .get(categoryId, item.menu_id);
+  if (!category) return res.status(404).json({ error: 'Choose an active category from this menu.' });
+  if (imageUrl && !isSafeHttpUrl(imageUrl)) return res.status(400).json({ error: 'Item images must use a valid http or https URL.' });
 
   await db
     .prepare(`
@@ -347,9 +473,15 @@ export const updateItemPrice = async (req, res, _next, db) => {
     .get(req.params.itemId, business.id);
   if (!item) return res.status(404).json({ error: 'Menu item not found.' });
 
-  const price = Math.max(0, Number(req.body?.price ?? 0));
+  const price = Number(req.body?.price ?? 0);
   const saleRaw = req.body?.salePrice ?? req.body?.sale_price;
-  const salePrice = saleRaw !== undefined && saleRaw !== null && saleRaw !== '' ? Math.max(0, Number(saleRaw)) : null;
+  const salePrice = saleRaw !== undefined && saleRaw !== null && saleRaw !== '' ? Number(saleRaw) : null;
+  if (!Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
+    return res.status(400).json({ error: 'Enter a valid non-negative item price.' });
+  }
+  if (salePrice !== null && (!Number.isFinite(salePrice) || salePrice < 0 || salePrice > price)) {
+    return res.status(400).json({ error: 'Discount price must be between 0 and regular price.' });
+  }
 
   await db
     .prepare('UPDATE menu_items SET price = ?, sale_price = ?, updated_at = ? WHERE id = ?')

@@ -14,6 +14,7 @@ import {
   validateUploads,
   withImmediateTransaction,
 } from './productHelpers.js';
+import { parseBoolean } from '../../utils/helpers.js';
 
 const getOwnedProduct = async (db, businessId, productId) => db.prepare(`
   SELECT id, sku, name, unit, track_inventory AS trackInventory, has_variants AS hasVariants, version, is_archived AS isArchived
@@ -128,7 +129,9 @@ export const updateVariant = async (req, res, _next, db) => {
     const mrp = req.body?.mrp === undefined ? variant.mrp_minor : moneyToMinor(req.body?.mrp, { optional: true });
     const cost = req.body?.cost_price === undefined && req.body?.costPrice === undefined ? variant.cost_price_minor : moneyToMinor(req.body?.cost_price ?? req.body?.costPrice, { optional: true });
     if (!sku || !Number.isSafeInteger(selling) || selling < 0 || (mrp !== null && (!Number.isSafeInteger(mrp) || mrp < selling)) || (cost !== null && (!Number.isSafeInteger(cost) || cost < 0))) throw makeProductError(400, 'INVALID_PRICE', 'Enter valid variant SKU and prices.');
-    const active = req.body?.is_active === undefined && req.body?.isActive === undefined ? Boolean(variant.is_active) : Boolean(req.body?.is_active ?? req.body?.isActive);
+    const active = req.body?.is_active === undefined && req.body?.isActive === undefined
+      ? Boolean(variant.is_active)
+      : parseBoolean(req.body?.is_active ?? req.body?.isActive, Boolean(variant.is_active));
     await withImmediateTransaction(db, async () => {
       const latest = await db.prepare('SELECT version FROM product_variants WHERE id=? AND product_id=?').get(variant.id, product.id);
       if (Number(latest?.version) !== expected) throw makeProductError(409, 'PRODUCT_VERSION_CONFLICT', 'This variant changed on another device. Refresh before saving.');

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -22,11 +22,13 @@ import {
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
-  NotificationItem,
-  NotificationPreferences,
   sendNotification,
   updateNotificationPreferences,
-} from '@/services/api/notifications';
+} from '@/features/notifications/services/notificationsApi';
+import type {
+  NotificationItem,
+  NotificationPreferences,
+} from '@/types/notifications';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
@@ -206,7 +208,7 @@ export default function NotificationsScreen() {
           <View style={[styles.emptyCard, darkMode && styles.cardDark]}>
             <Text style={[styles.title, darkMode && styles.textDark]}>No notifications here</Text>
             <Text style={[styles.body, darkMode && styles.mutedDark]}>You will be alerted when customers scan your QR codes, claim coupons, or when offers near expiry.</Text>
-            <AppButton label={testPushMut.isPending ? 'Sending…' : 'Send Test Notification'} onPress={() => testPushMut.mutate()} />
+            <AppButton label={testPushMut.isPending ? 'Sendingâ€¦' : 'Send Test Notification'} onPress={() => testPushMut.mutate()} />
           </View>
         ) : (
           items.map((item) => (
@@ -231,7 +233,7 @@ export default function NotificationsScreen() {
                     void deleteNotification(item.id).then(invalidateAll);
                   }}
                   style={styles.deleteBtn}>
-                  <Text style={styles.deleteText}>×</Text>
+                  <Text style={styles.deleteText}>Ã—</Text>
                 </Pressable>
               </View>
               <Text style={[styles.title, darkMode && styles.textDark]}>{item.title}</Text>
@@ -291,7 +293,7 @@ export default function NotificationsScreen() {
 
               <View style={styles.settingRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.title, darkMode && styles.textDark]}>Quiet Hours ({prefs?.quiet_hours?.start_time || '22:00'} – {prefs?.quiet_hours?.end_time || '08:00'})</Text>
+                  <Text style={[styles.title, darkMode && styles.textDark]}>Quiet Hours ({prefs?.quiet_hours?.start_time || '22:00'} â€“ {prefs?.quiet_hours?.end_time || '08:00'})</Text>
                   <Text style={[styles.date, darkMode && styles.mutedDark]}>Pause optional notifications overnight</Text>
                 </View>
                 <Switch
@@ -312,7 +314,7 @@ export default function NotificationsScreen() {
               ))}
 
               <AppButton
-                label={testPushMut.isPending ? 'Sending…' : 'Send Test Notification'}
+                label={testPushMut.isPending ? 'Sendingâ€¦' : 'Send Test Notification'}
                 onPress={() => testPushMut.mutate()}
               />
             </ScrollView>
@@ -328,19 +330,19 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 14, gap: 12, maxWidth: 820, width: '100%', alignSelf: 'center' },
   centered: { padding: 32, alignItems: 'center' },
-  settingsChip: { minHeight: 40, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center' },
+  settingsChip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center' },
   settingsChipText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   heroCard: { backgroundColor: '#111827', borderRadius: 20, padding: 18 },
   heroKicker: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 10, letterSpacing: 1 },
   heroCount: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 32 },
   heroSub: { color: '#D1D5DB', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 12 },
   heroActions: { gap: 8, alignItems: 'flex-end' },
-  limeBtn: { minHeight: 40, paddingHorizontal: 14, borderRadius: 10, backgroundColor: '#BEF264', justifyContent: 'center' },
+  limeBtn: { minHeight: 48, paddingHorizontal: 14, borderRadius: 10, backgroundColor: '#BEF264', justifyContent: 'center' },
   limeBtnText: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  ghostBtn: { minHeight: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', justifyContent: 'center' },
+  ghostBtn: { minHeight: 48, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', justifyContent: 'center' },
   ghostBtnText: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   filterRow: { gap: 8, paddingVertical: 4 },
-  filterChip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', justifyContent: 'center' },
+  filterChip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', justifyContent: 'center' },
   filterChipDark: { backgroundColor: '#1F2937', borderColor: '#475569' },
   filterChipActive: { backgroundColor: '#111827', borderColor: '#111827' },
   filterText: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
@@ -353,7 +355,7 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   catBadge: { backgroundColor: '#ECFCCB', color: '#365314', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, fontFamily: 'PlusJakartaSans_700Bold', fontSize: 10 },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#16A34A' },
-  deleteBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  deleteBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   deleteText: { color: '#64748B', fontSize: 20 },
   title: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
   body: { color: '#374151', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 13, lineHeight: 19 },
@@ -366,7 +368,7 @@ const styles = StyleSheet.create({
   modalTitle: { color: '#111827', fontFamily: 'PlusJakartaSans_800ExtraBold', fontSize: 18 },
   settingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingVertical: 4 },
   freqRow: { flexDirection: 'row', gap: 8 },
-  freqChip: { flex: 1, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' },
+  freqChip: { flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' },
   freqChipActive: { backgroundColor: '#111827', borderColor: '#111827' },
   freqText: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   freqTextActive: { color: '#BEF264' },

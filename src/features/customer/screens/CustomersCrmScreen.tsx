@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -19,17 +19,18 @@ import {
   addCrmCustomerNote,
   createCrmCustomer,
   createCrmFollowup,
-  CrmCustomer,
   exportCrmCustomers,
   getCrmCustomerDetails,
   getCrmDashboard,
   listCrmCustomers,
   listCrmFollowups,
   updateCrmFollowupStatus,
-} from '@/services/api/customers';
+} from '@/features/customer/services/customersApi';
+import type { CrmCustomer } from '@/types/customers';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
+import { CustomerListSkeleton, FollowupListSkeleton } from '@/features/customer/components/CustomerListSkeleton';
 
 const GROUP_FILTERS = [
   { id: 'all', label: 'All' },
@@ -157,14 +158,14 @@ export default function CustomersCrmScreen() {
 
         {tab === 'followups' ? (
           <View style={{ gap: 10 }}>
-            {followupsQuery.isLoading ? <ActivityIndicator color="#111827" /> : followups.length === 0 ? (
+            {followupsQuery.isLoading ? <FollowupListSkeleton darkMode={darkMode} /> : followups.length === 0 ? (
               <View style={[styles.card, darkMode && styles.cardDark]}><Text style={styles.muted}>No follow-up reminders scheduled yet.</Text></View>
             ) : followups.map((f) => (
               <View key={f.id} style={[styles.card, darkMode && styles.cardDark]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{f.title}</Text>
-                    <Text style={styles.muted}>{f.customerName} · {new Date(f.reminderAt).toLocaleString()}</Text>
+                    <Text style={styles.muted}>{f.customerName} Â· {new Date(f.reminderAt).toLocaleString()}</Text>
                   </View>
                   {f.status === 'pending' ? (
                     <Pressable
@@ -185,7 +186,7 @@ export default function CustomersCrmScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search name, mobile or code…"
+              placeholder="Search name, mobile or codeâ€¦"
               placeholderTextColor="#64748B"
               style={[styles.input, darkMode && styles.inputDark]}
             />
@@ -197,18 +198,18 @@ export default function CustomersCrmScreen() {
               ))}
             </ScrollView>
 
-            {listQuery.isLoading ? <ActivityIndicator color="#111827" /> : customers.length === 0 ? (
+            {listQuery.isLoading ? <CustomerListSkeleton darkMode={darkMode} /> : customers.length === 0 ? (
               <View style={[styles.card, darkMode && styles.cardDark]}><Text style={styles.muted}>No customers found. Tap "+ Add New Customer" to register one.</Text></View>
             ) : customers.map((c: CrmCustomer) => (
               <Pressable key={c.id} onPress={() => setSelectedId(c.id)} style={[styles.card, darkMode && styles.cardDark]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{c.fullName}</Text>
-                    <Text style={styles.muted}>{c.mobile_number_masked} · {c.customerCode}</Text>
+                    <Text style={styles.muted}>{c.mobile_number_masked} Â· {c.customerCode}</Text>
                   </View>
                   <Text style={styles.badge}>{c.customerGroup.toUpperCase()}</Text>
                 </View>
-                <Text style={styles.muted}>Purchases: {c.totalPurchases} · Lifetime Value: ₹{c.lifetimeOrderValue}</Text>
+                <Text style={styles.muted}>Purchases: {c.totalPurchases} Â· Lifetime Value: â‚¹{c.lifetimeOrderValue}</Text>
               </Pressable>
             ))}
           </>
@@ -229,7 +230,7 @@ export default function CustomersCrmScreen() {
                 </Pressable>
               ))}
             </View>
-            <AppButton disabled={addMut.isPending} label={addMut.isPending ? 'Saving…' : 'Save Customer'} onPress={() => addMut.mutate()} />
+            <AppButton disabled={addMut.isPending} label={addMut.isPending ? 'Savingâ€¦' : 'Save Customer'} onPress={() => addMut.mutate()} />
             <Pressable onPress={() => setShowAdd(false)} style={styles.cancelLink}><Text style={styles.muted}>Cancel</Text></Pressable>
           </View>
         </View>
@@ -241,11 +242,11 @@ export default function CustomersCrmScreen() {
             {detailQuery.isLoading || !detail ? <ActivityIndicator color="#111827" /> : (
               <ScrollView contentContainerStyle={{ gap: 12 }}>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>{detail.fullName}</Text>
-                <Text style={styles.muted}>{detail.customerCode} · {detail.mobileE164} · {detail.customerGroup.toUpperCase()}</Text>
-                <Text style={styles.muted}>Purchases: {detail.totalPurchases} · Lifetime Value: ₹{detail.lifetimeOrderValue}</Text>
+                <Text style={styles.muted}>{detail.customerCode} Â· {detail.mobileE164} Â· {detail.customerGroup.toUpperCase()}</Text>
+                <Text style={styles.muted}>Purchases: {detail.totalPurchases} Â· Lifetime Value: â‚¹{detail.lifetimeOrderValue}</Text>
 
                 <Text style={[styles.cardTitle, darkMode && styles.textDark]}>Add Internal Note</Text>
-                <TextInput value={noteInput} onChangeText={setNoteInput} placeholder="Customer preference or note…" style={styles.input} />
+                <TextInput value={noteInput} onChangeText={setNoteInput} placeholder="Customer preference or noteâ€¦" style={styles.input} />
                 <AppButton disabled={noteMut.isPending || !noteInput.trim()} label="Save Note" onPress={() => noteMut.mutate()} />
 
                 {(detail.notes || []).map((n) => (
@@ -256,7 +257,7 @@ export default function CustomersCrmScreen() {
                 ))}
 
                 <Text style={[styles.cardTitle, darkMode && styles.textDark]}>Schedule Follow-up</Text>
-                <TextInput value={followupTitle} onChangeText={setFollowupTitle} placeholder="Follow-up reminder title…" style={styles.input} />
+                <TextInput value={followupTitle} onChangeText={setFollowupTitle} placeholder="Follow-up reminder titleâ€¦" style={styles.input} />
                 <AppButton disabled={followupMut.isPending || !followupTitle.trim()} label="Add Follow-up" variant="secondary" onPress={() => followupMut.mutate()} />
               </ScrollView>
             )}
@@ -271,7 +272,7 @@ export default function CustomersCrmScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 14, gap: 12, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  headerChip: { minHeight: 38, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', justifyContent: 'center' },
+  headerChip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#111827', justifyContent: 'center' },
   headerChipText: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   heroCard: { backgroundColor: '#111827', borderRadius: 20, padding: 18, gap: 12 },
   kicker: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 10, letterSpacing: 1 },
@@ -281,11 +282,11 @@ const styles = StyleSheet.create({
   statLabel: { color: '#D1D5DB', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 11 },
   rowGap: { flexDirection: 'row', gap: 8 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  limeBtn: { minHeight: 42, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#BEF264', alignItems: 'center', justifyContent: 'center' },
+  limeBtn: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#BEF264', alignItems: 'center', justifyContent: 'center' },
   limeBtnText: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  ghostBtn: { minHeight: 42, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' },
+  ghostBtn: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' },
   ghostBtnText: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  filterChip: { minHeight: 40, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', justifyContent: 'center' },
+  filterChip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 99, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', justifyContent: 'center' },
   filterChipActive: { backgroundColor: '#111827', borderColor: '#111827' },
   filterText: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   filterTextActive: { color: '#BEF264' },
@@ -302,5 +303,5 @@ const styles = StyleSheet.create({
   modalSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
   noteBox: { backgroundColor: '#F8FAFC', borderRadius: 10, padding: 10, gap: 4 },
   noteText: { color: '#111827', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 13 },
-  cancelLink: { minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  cancelLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });

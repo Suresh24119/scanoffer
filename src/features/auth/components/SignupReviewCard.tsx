@@ -120,7 +120,7 @@ export function SignupReviewCard({
         </View>
       </View>
 
-      {/* ── Section 3: Verification & Security Notice ── */}
+      {/* ── Section 3: Account Setup Notice ── */}
       <View style={styles.noticeCard}>
         <View style={styles.noticeHeader}>
           <SymbolView
@@ -128,11 +128,12 @@ export function SignupReviewCard({
             size={18}
             tintColor="#10B981"
           />
-          <Text style={styles.noticeTitle}>Ready for verification</Text>
+          <Text style={styles.noticeTitle}>Verify your email to continue</Text>
         </View>
         <Text style={styles.noticeBody}>
-          Tapping below will create your merchant account and send a 6-digit confirmation code to{' '}
+          Tapping below sends a 6-digit verification code to{' '}
           <Text style={styles.emailHighlight}>{email}</Text>.
+          {' '}Your account will be created after you verify it.
         </Text>
       </View>
     </View>

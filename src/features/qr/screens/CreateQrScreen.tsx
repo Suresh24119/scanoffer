@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -22,7 +22,8 @@ import { QrSuccessCard } from '@/features/qr/components/QrSuccessCard';
 import { QrTypeGrid, type QrContentType } from '@/features/qr/components/QrTypeGrid';
 import { useCreateQr, useQrTemplates, useQrTypes } from '@/features/qr/hooks/useQr';
 import { QrItem } from '@/features/qr/types';
-import { checkQrEligibility, SubscriptionEligibility } from '@/services/api/subscription';
+import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { AppButton } from '@/shared/components/app-button';
 import { MediaUploader } from '@/shared/components/media-uploader';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';
@@ -121,7 +122,7 @@ export default function CreateQrScreen() {
       parts.push(
         discountType === 'percentage'
           ? `${discountValue.trim()}% OFF`
-          : `₹${discountValue.trim()} OFF`
+          : `â‚¹${discountValue.trim()} OFF`
       );
     }
     if (isOfferOrCoupon && expiryDate.trim()) {
@@ -133,7 +134,7 @@ export default function CreateQrScreen() {
     if (description.trim()) {
       parts.push(description.trim());
     }
-    return parts.join(' • ');
+    return parts.join(' â€¢ ');
   };
 
   const handleCreate = async () => {
@@ -143,6 +144,43 @@ export default function CreateQrScreen() {
       setErrorNotice('Please give your QR code a name or title.');
       setStep(2);
       return;
+    }
+
+    const content: Record<string, unknown> = {};
+    if (isOfferOrCoupon) {
+      const value = Number(discountValue);
+      if (!discountValue.trim() || !Number.isFinite(value) || value <= 0 || (discountType === 'percentage' && value > 100)) {
+        setErrorNotice(discountType === 'percentage'
+          ? 'Enter a discount from 1% to 100%.'
+          : 'Enter a discount greater than zero.');
+        setStep(2);
+        return;
+      }
+      content.discount_type = discountType === 'flat' ? 'fixed' : 'percentage';
+      content.discount_value = value;
+      if (description.trim()) content.terms = description.trim();
+    }
+
+    if (expiryDate.trim()) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiryDate.trim());
+      if (!match) {
+        setErrorNotice('Enter the expiry date in YYYY-MM-DD format.');
+        setStep(2);
+        return;
+      }
+      const [, year, month, day] = match;
+      const expiry = new Date(Number(year), Number(month) - 1, Number(day), 23, 59, 59, 999);
+      if (
+        expiry.getFullYear() !== Number(year) ||
+        expiry.getMonth() !== Number(month) - 1 ||
+        expiry.getDate() !== Number(day) ||
+        expiry.getTime() <= Date.now()
+      ) {
+        setErrorNotice('Choose a real expiry date in the future.');
+        setStep(2);
+        return;
+      }
+      content.expires_at = expiry.toISOString();
     }
 
     try {
@@ -157,6 +195,7 @@ export default function CreateQrScreen() {
           (isCardMode && selectedCard ? selectedCard.name : selectedType.name),
         description: buildEffectiveDescription(),
         isDynamic,
+        ...(Object.keys(content).length > 0 ? { content } : {}),
         design: {
           foreground_color: foregroundColor,
           background_color: backgroundColor,
@@ -292,7 +331,7 @@ export default function CreateQrScreen() {
 
                 <AppButton
                   label={`Continue with ${isCardMode && selectedCard ? selectedCard.name : selectedType.name}`}
-                  trailing="→"
+                  trailing="â†’"
                   onPress={() => {
                     if (selectedType.id === 'multiple_links') {
                       router.push({ pathname: '/website-links', params: { mode: 'multiple_links' } });
@@ -359,7 +398,7 @@ export default function CreateQrScreen() {
                         onPress={() => setDiscountType(dt)}
                         style={[styles.discountChip, active && styles.discountChipActive]}>
                         <Text style={[styles.discountChipText, active && styles.discountChipTextActive]}>
-                          {dt === 'percentage' ? '% Percentage Off' : '₹ Flat Discount'}
+                          {dt === 'percentage' ? '% Percentage Off' : 'â‚¹ Flat Discount'}
                         </Text>
                       </Pressable>
                     );
@@ -368,7 +407,7 @@ export default function CreateQrScreen() {
 
                 <View style={styles.twoCol}>
                   <View style={[styles.inputGroup, { flex: 1 }]}>
-                    <Text style={styles.label}>Discount Value</Text>
+                    <Text style={styles.label}>Discount Value *</Text>
                     <View style={styles.inputContainer}>
                       <TextInput
                         keyboardType="numeric"
@@ -481,12 +520,12 @@ export default function CreateQrScreen() {
 
             <View style={styles.navRow}>
               <Pressable onPress={() => setStep(1)} style={styles.backStepBtn}>
-                <Text style={styles.backStepText}>← Back</Text>
+                <Text style={styles.backStepText}>â† Back</Text>
               </Pressable>
               <View style={{ flex: 1 }}>
                 <AppButton
                   label="Customize Design"
-                  trailing="→"
+                  trailing="â†’"
                   onPress={handleContinueFromContent}
                   containerStyle={styles.createBtn}
                 />
@@ -523,13 +562,13 @@ export default function CreateQrScreen() {
 
             <View style={styles.navRow}>
               <Pressable onPress={() => setStep(2)} style={styles.backStepBtn}>
-                <Text style={styles.backStepText}>← Back</Text>
+                <Text style={styles.backStepText}>â† Back</Text>
               </Pressable>
               <View style={{ flex: 1 }}>
                 <AppButton
                   disabled={loading}
                   label={loading ? 'Generating QR...' : 'Generate Permanent QR'}
-                  trailing="→"
+                  trailing="â†’"
                   onPress={() => { void handleCreate(); }}
                   containerStyle={styles.createBtn}
                 />
@@ -632,7 +671,7 @@ const styles = StyleSheet.create({
   discountToggleRow: { flexDirection: 'row', gap: 8 },
   discountChip: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#D3E4FE',

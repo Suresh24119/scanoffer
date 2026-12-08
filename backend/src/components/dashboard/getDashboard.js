@@ -45,10 +45,10 @@ export const controller = async (req, res, _next, db) => {
   let recentQrCodes = [];
   if (businessId) {
     const weeklyRows = await db.prepare(`
-      SELECT date(s.scanned_at) AS date, COUNT(*) AS scans
+      SELECT substr(s.scanned_at, 1, 10) AS date, COUNT(*) AS scans
       FROM scan_events s JOIN qr_codes q ON q.id = s.qr_code_id
-      WHERE q.business_id = ? AND date(s.scanned_at) BETWEEN ? AND ?
-      GROUP BY date(s.scanned_at)
+      WHERE q.business_id = ? AND substr(s.scanned_at, 1, 10) BETWEEN ? AND ?
+      GROUP BY substr(s.scanned_at, 1, 10)
     `).all(businessId, days[0].date, days[6].date);
     const scansByDate = new Map(weeklyRows.map((row) => [row.date, row.scans]));
     for (const day of days) day.scans = scansByDate.get(day.date) || 0;

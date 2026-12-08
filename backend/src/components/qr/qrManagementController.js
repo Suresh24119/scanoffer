@@ -82,16 +82,18 @@ export const duplicateQr = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id FROM business_profiles WHERE user_id = ?').get(req.userId);
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
 
-  const source = await db.prepare('SELECT * FROM qr_codes WHERE id = ? AND business_id = ? AND is_archived = 0').get(req.params.id, business.id);
-  if (!source) return res.status(404).json({ error: 'QR code not found.' });
+  const sourceExists = await db.prepare('SELECT id FROM qr_codes WHERE id = ? AND business_id = ? AND is_archived = 0').get(req.params.id, business.id);
+  if (!sourceExists) return res.status(404).json({ error: 'QR code not found.' });
 
-  const newId = randomUUID();
-  const newTitle = `${source.title} (Copy)`;
-  const slug = `${newTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'qr'}-${randomUUID().slice(0, 8)}`;
+  let source;
+  let newId;
+  let newTitle;
+  let slug;
   const nowIso = new Date().toISOString();
 
   await db.exec('BEGIN IMMEDIATE');
   try {
+    await db.prepare(`SELECT id FROM business_profiles WHERE id = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`).get(business.id);
     const eligibility = await checkQrEligibility(db, req.userId);
     if (!eligibility.allowed) {
       await db.exec('ROLLBACK');
@@ -102,6 +104,16 @@ export const duplicateQr = async (req, res, _next, db) => {
         data: eligibility,
       });
     }
+
+    source = await db.prepare('SELECT * FROM qr_codes WHERE id = ? AND business_id = ? AND is_archived = 0').get(req.params.id, business.id);
+    if (!source) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'QR code not found.' });
+    }
+
+    newId = randomUUID();
+    newTitle = `${source.title} (Copy)`;
+    slug = `${newTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'qr'}-${randomUUID().slice(0, 8)}`;
 
     const content = await db.prepare('SELECT * FROM qr_contents WHERE qr_id = ?').get(source.id);
     const design = await db.prepare('SELECT * FROM qr_designs WHERE qr_id = ?').get(source.id);
@@ -198,7 +210,7 @@ export const duplicateQr = async (req, res, _next, db) => {
 
     await db.exec('COMMIT');
   } catch (err) {
-    await db.exec('ROLLBACK');
+    await db.exec('ROLLBACK').catch(() => {});
     throw err;
   }
 

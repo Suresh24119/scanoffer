@@ -1,4 +1,5 @@
 import {
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -14,6 +15,7 @@ type AppButtonProps = {
   variant?: 'primary' | 'secondary';
   trailing?: string;
   disabled?: boolean;
+  loading?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
 };
 
@@ -23,36 +25,39 @@ export function AppButton({
   variant = 'primary',
   trailing,
   disabled = false,
+  loading = false,
   containerStyle,
 }: AppButtonProps) {
   const isPrimary = variant === 'primary';
+  const isUnavailable = disabled || loading;
 
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: isUnavailable, busy: loading }}
+      disabled={isUnavailable}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         isPrimary ? styles.primary : styles.secondary,
         pressed && styles.pressed,
-        disabled && styles.disabled,
+        isUnavailable && styles.disabled,
         containerStyle,
       ]}>
+      {loading ? <ActivityIndicator size="small" color={isPrimary ? '#FFFFFF' : DS.navy} /> : null}
       <Text style={[styles.label, isPrimary ? styles.primaryLabel : styles.secondaryLabel]}>
         {label}
       </Text>
-      {trailing ? <Text style={styles.trailing}>{trailing}</Text> : null}
+      {trailing && !loading ? <Text style={styles.trailing}>{trailing}</Text> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    // DS §7.2 min 44×44
-    minHeight: 44,
-    // DS §6 Card radius 8
-    borderRadius: 8,
+    minHeight: 48,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

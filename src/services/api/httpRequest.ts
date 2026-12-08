@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 
 import { clearSessionToken, readSessionToken } from '@/services/auth/session';
 import { ENV } from '@/shared/constants/env';
+import { router } from '@/shared/utils/navigation';
 
 export const API_BASE_URL = ENV.API_BASE_URL;
 
@@ -29,8 +30,14 @@ axiosInstance.interceptors.response.use(
   (response) => response.data,
   async (error) => {
     const status = error?.response?.status;
-    if (status === 401) {
+    const requestUrl = String(error?.config?.url || '');
+    const hasBearerToken = Boolean(
+      error?.config?.headers?.Authorization || error?.config?.headers?.authorization,
+    );
+    const isCredentialRequest = /(?:^|\/)auth\/(?:login|send-otp|verify-otp|signup-request|register)(?:$|[/?])/i.test(requestUrl);
+    if (status === 401 && hasBearerToken && !isCredentialRequest) {
       await clearSessionToken().catch(() => {});
+      router.replace('/login');
     }
     return Promise.reject(error);
   },

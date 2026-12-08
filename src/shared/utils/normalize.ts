@@ -21,3 +21,11 @@ export function extractErrorMessage(error: any, fallback = 'Something went wrong
 
   return fallback;
 }
+
+/** Keep phone validation aligned with the API's E.164-style input contract. */
+export function isValidInternationalPhone(value: string): boolean {
+  const raw = value.trim();
+  if (!/^\+[0-9\s().-]+$/.test(raw)) return false;
+  const digits = raw.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15 && !digits.startsWith('0');
+}

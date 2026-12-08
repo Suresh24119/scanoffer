@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -21,7 +21,7 @@ import {
   checkQrEligibility,
   createCheckout,
   getPlanDetails,
-} from '@/services/api/subscription';
+} from '@/features/plans/services/subscriptionApi';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { DS } from '@/shared/constants/theme';
@@ -149,7 +149,7 @@ export default function CheckoutScreen() {
 
             {paymentData?.can_create_qr !== false ? (
               <AppButton
-                label="Create New QR Code →"
+                label="Create New QR Code â†’"
                 onPress={() => router.replace('/create-qr')}
                 containerStyle={{ width: '100%', marginTop: 8 }}
               />
@@ -188,10 +188,10 @@ export default function CheckoutScreen() {
               <Text style={styles.kicker}>UPGRADE YOUR PLAN</Text>
               <Text style={styles.planHeading}>{planName} Plan</Text>
               <Text style={styles.planPriceBig}>
-                ₹{payableAmount} <Text style={styles.planPriceUnit}>/ {cadence === 'yearly' ? 'yr' : 'mo'}</Text>
+                â‚¹{payableAmount} <Text style={styles.planPriceUnit}>/ {cadence === 'yearly' ? 'yr' : 'mo'}</Text>
               </Text>
               <Text style={styles.planMeta}>
-                {qrLimit} Dynamic QR Codes • {shopLimit} Shop{shopLimit > 1 ? 's' : ''} • Unlimited Updates
+                {qrLimit} Dynamic QR Codes â€¢ {shopLimit} Shop{shopLimit > 1 ? 's' : ''} â€¢ Unlimited Updates
               </Text>
 
               {/* Billing Cycle Toggle */}
@@ -253,12 +253,12 @@ export default function CheckoutScreen() {
               </View>
               <View style={styles.priceRow}>
                 <Text style={styles.priceLabel}>Plan Amount</Text>
-                <Text style={styles.priceValue}>₹{payableAmount}</Text>
+                <Text style={styles.priceValue}>â‚¹{payableAmount}</Text>
               </View>
               <View style={styles.dividerLight} />
               <View style={styles.priceRow}>
                 <Text style={styles.totalLabel}>Illustrative Total</Text>
-                <Text style={styles.totalDark}>₹{payableAmount}</Text>
+                <Text style={styles.totalDark}>â‚¹{payableAmount}</Text>
               </View>
               <Text style={styles.methodSub}>
                 Final tax and billing details come from the payment provider (Razorpay).
@@ -266,8 +266,8 @@ export default function CheckoutScreen() {
             </View>
 
             <AppButton
-              label={`Pay ₹${payableAmount} Securely`}
-              trailing="→"
+              label={`Pay â‚¹${payableAmount} Securely`}
+              trailing="â†’"
               onPress={handlePayNow}
               containerStyle={styles.payBtn}
             />

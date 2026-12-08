@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
   },
   toggleBtn: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     paddingVertical: 10,
     borderRadius: 999,
     alignItems: 'center',

@@ -27,7 +27,22 @@ function isSafeDestinationUrl(raw) {
   if (/^\+?\d{8,15}$/.test(trimmed)) return true;
   try {
     const parsed = new URL(trimmed.startsWith('www.') ? `https://${trimmed}` : trimmed);
-    return SAFE_PROTOCOLS.includes(parsed.protocol);
+    if (!SAFE_PROTOCOLS.includes(parsed.protocol)) return false;
+    if (['http:', 'https:'].includes(parsed.protocol)) {
+      return Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+    }
+    if (parsed.protocol === 'tel:') return /^tel:\+?[0-9(). -]{7,24}$/i.test(trimmed);
+    if (parsed.protocol === 'mailto:') return /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(trimmed);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isSafeHttpUrl(raw) {
+  try {
+    const parsed = new URL((raw || '').trim());
+    return ['https:', 'http:'].includes(parsed.protocol) && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
   } catch {
     return false;
   }
@@ -242,6 +257,12 @@ export const updateQrLandingTheme = async (req, res, _next, db) => {
   const logoUrl = cleanString(body.logoUrl || body.logo_url, 500);
   const bgColor = cleanString(body.backgroundColor || body.background_color, 20) || '#111827';
   const btnColor = cleanString(body.buttonColor || body.button_color, 20) || '#BEF264';
+  if (!/^#[0-9a-fA-F]{6}$/.test(bgColor) || !/^#[0-9a-fA-F]{6}$/.test(btnColor)) {
+    return res.status(400).json({ success: false, code: 'INVALID_DESIGN_COLOR', error: 'Theme colors must use #RRGGBB format.' });
+  }
+  if (logoUrl && !isSafeHttpUrl(logoUrl)) {
+    return res.status(400).json({ success: false, code: 'INVALID_LOGO_URL', error: 'Logo links must use a valid http or https URL.' });
+  }
   const nowIso = new Date().toISOString();
 
   await recordQrContentMutation(db, qr.id, async () => {

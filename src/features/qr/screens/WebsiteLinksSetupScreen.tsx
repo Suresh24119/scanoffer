@@ -19,17 +19,14 @@ import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSub
 import { useCreateQr } from '@/features/qr/hooks/useQr';
 import { QrLinkAnalyticsResponse, QrLinkItem } from '@/features/qr/types';
 import {
-  addQrLink,
   deleteQrLink,
+  getQrContent,
   getQrLinkAnalytics,
   getQrLinks,
-  reorderQrLinks,
-  toggleQrLinkStatus,
   updateQrContent,
   updateQrLandingTheme,
-  updateQrLink,
-} from '@/services/api/qr';
-import { SubscriptionEligibility } from '@/services/api/subscription';
+} from '@/features/qr/services/qrApi';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { MediaUploader } from '@/shared/components/media-uploader';
@@ -40,11 +37,20 @@ const BG_SWATCHES = ['#111827', '#065F46', '#1D4ED8', '#F8FAFC'];
 const BTN_SWATCHES = ['#BEF264', '#10B981', '#3B82F6', '#111827'];
 
 const SOCIAL_PRESETS = [
-  { type: 'instagram', title: 'Instagram', url: 'https://instagram.com/' },
-  { type: 'facebook', title: 'Facebook', url: 'https://facebook.com/' },
-  { type: 'youtube', title: 'YouTube', url: 'https://youtube.com/@' },
-  { type: 'whatsapp', title: 'WhatsApp', url: 'https://wa.me/91' },
+  { type: 'instagram', title: 'Instagram', url: '' },
+  { type: 'facebook', title: 'Facebook', url: '' },
+  { type: 'youtube', title: 'YouTube', url: '' },
+  { type: 'whatsapp', title: 'WhatsApp', url: '' },
 ];
+
+const isValidHttpUrl = (value: string) => {
+  try {
+    const parsed = new URL(value.trim());
+    return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+};
 
 export default function WebsiteLinksSetupScreen() {
   const insets = useSafeAreaInsets();
@@ -55,6 +61,8 @@ export default function WebsiteLinksSetupScreen() {
     params.mode === 'website' ? 'website' : 'multiple_links'
   );
   const [loadingInit, setLoadingInit] = useState(Boolean(existingQrId));
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Page & Website fields
@@ -66,13 +74,8 @@ export default function WebsiteLinksSetupScreen() {
   const [btnColor, setBtnColor] = useState('#BEF264');
 
   // Multiple links state
-  const [links, setLinks] = useState<QrLinkItem[]>([
-    { id: 'temp_1', title: 'Visit Website', type: 'website', url: 'https://example.com', sortOrder: 1, isActive: true },
-    { id: 'temp_2', title: 'Instagram', type: 'instagram', url: 'https://instagram.com/', sortOrder: 2, isActive: true },
-    { id: 'temp_3', title: 'WhatsApp', type: 'whatsapp', url: 'https://wa.me/919000000000', sortOrder: 3, isActive: true },
-  ]);
+  const [links, setLinks] = useState<QrLinkItem[]>([]);
   const [linkLimit, setLinkLimit] = useState(5);
-  const [contentVersion, setContentVersion] = useState(1);
   const [analytics, setAnalytics] = useState<QrLinkAnalyticsResponse | null>(null);
   const [showPreview, setShowPreview] = useState(false);
 
@@ -84,8 +87,13 @@ export default function WebsiteLinksSetupScreen() {
 
   useEffect(() => {
     if (!existingQrId) return;
+    let cancelled = false;
+    setLoadingInit(true);
+    setLoadError('');
     Promise.all([getQrLinks(existingQrId), getQrLinkAnalytics(existingQrId).catch(() => null)])
       .then(([res, stats]) => {
+        if (cancelled) return;
+        if (!res.qr) throw new Error('QR details were not returned by the server.');
         if (res.qr) {
           setPageTitle(res.qr.title || '');
           setDescription(res.qr.description || '');
@@ -94,15 +102,21 @@ export default function WebsiteLinksSetupScreen() {
           if (res.qr.backgroundColor) setBgColor(res.qr.backgroundColor);
           if (res.qr.buttonColor) setBtnColor(res.qr.buttonColor);
           setMode(res.qr.contentType === 'website' ? 'website' : 'multiple_links');
-          setContentVersion(res.qr.contentVersion || 1);
         }
         setLinks(res.links || []);
         setLinkLimit(res.linkLimit || 5);
         if (stats) setAnalytics(stats);
       })
-      .catch(() => {})
-      .finally(() => setLoadingInit(false));
-  }, [existingQrId]);
+      .catch((err) => {
+        if (!cancelled) setLoadError(extractErrorMessage(err, 'Could not load this QR. Please try again.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInit(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [existingQrId, loadAttempt]);
 
   const handleAddLink = async (preset?: { type: string; title: string; url: string }) => {
     if (links.length >= linkLimit) {
@@ -112,28 +126,7 @@ export default function WebsiteLinksSetupScreen() {
 
     const newTitle = preset?.title || `Link ${links.length + 1}`;
     const newType = preset?.type || 'custom';
-    const newUrl = preset?.url || 'https://';
-
-    if (existingQrId) {
-      try {
-        const res = await addQrLink(existingQrId, {
-          title: newTitle,
-          type: newType,
-          url: newUrl,
-          is_active: true,
-        });
-        setLinks((prev) => [...prev, res.data]);
-        Toast.show({ type: 'success', text1: 'Link Added', text2: newTitle });
-      } catch (err: any) {
-        if (err?.response?.status === 403 && err?.response?.data?.code === 'LINK_LIMIT_REACHED') {
-          setLimitData(err?.response?.data?.data || null);
-          setShowUpgradeModal(true);
-          return;
-        }
-        Toast.show({ type: 'error', text1: 'Failed to Add Link', text2: extractErrorMessage(err, 'Try again.') });
-      }
-      return;
-    }
+    const newUrl = preset?.url || '';
 
     setLinks((prev) => [
       ...prev,
@@ -167,39 +160,44 @@ export default function WebsiteLinksSetupScreen() {
     const [moved] = updated.splice(index, 1);
     updated.splice(target, 0, moved);
     const reindexed = updated.map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
-    setLinks(reindexed);
 
-    if (existingQrId) {
-      await reorderQrLinks(
-        existingQrId,
-        reindexed.map((l) => ({ id: l.id, sort_order: l.sortOrder }))
-      ).catch(() => {});
-    }
+    setLinks(reindexed);
   };
 
-  const handleToggleVisibility = async (link: QrLinkItem, nextVal: boolean) => {
+  const handleToggleVisibility = (link: QrLinkItem, nextVal: boolean) => {
     setLinks((prev) => prev.map((l) => (l.id === link.id ? { ...l, isActive: nextVal } : l)));
-    if (existingQrId && !link.id.startsWith('temp_')) {
-      await toggleQrLinkStatus(existingQrId, link.id, nextVal).catch(() => {});
-    }
   };
 
   const handleSave = async () => {
     const cleanTitle = pageTitle.trim() || (mode === 'website' ? 'My Website QR' : 'My Business Links');
-    if (mode === 'website' && !websiteUrl.trim()) {
-      Toast.show({ type: 'error', text1: 'Website URL Required', text2: 'Please enter a valid destination URL.' });
+    if (mode === 'website' && !isValidHttpUrl(websiteUrl)) {
+      Toast.show({ type: 'error', text1: 'Valid Website URL Required', text2: 'Enter a complete http or https destination URL.' });
       return;
+    }
+    if (mode === 'multiple_links') {
+      const activeLinks = links.filter((link) => link.isActive);
+      const linksToValidate = existingQrId ? links : activeLinks;
+      if (activeLinks.length === 0) {
+        Toast.show({ type: 'error', text1: 'Add an Active Link', text2: 'A links page needs at least one active destination.' });
+        return;
+      }
+      if (linksToValidate.some((link) => !link.title.trim() || !isValidHttpUrl(link.url))) {
+        Toast.show({ type: 'error', text1: 'Check Link Details', text2: 'Every link being saved needs a title and a complete http or https URL.' });
+        return;
+      }
     }
 
     setSaving(true);
+    let changesApplied = false;
     try {
       if (existingQrId) {
         if (mode === 'website') {
+          const latest = await getQrLinks(existingQrId);
           await updateQrContent({
             id: existingQrId,
             title: cleanTitle,
             contentType: 'website',
-            expected_version: contentVersion,
+            expected_version: latest.qr.contentVersion || 1,
             destination: websiteUrl.trim(),
             description: description.trim(),
           });
@@ -211,16 +209,30 @@ export default function WebsiteLinksSetupScreen() {
             backgroundColor: bgColor,
             buttonColor: btnColor,
           });
-          for (const l of links) {
-            if (!l.id.startsWith('temp_')) {
-              await updateQrLink(existingQrId, l.id, {
-                title: l.title,
-                type: l.type,
-                url: l.url,
-                isActive: l.isActive,
-              }).catch(() => {});
-            }
-          }
+          changesApplied = true;
+          const latest = await getQrContent(existingQrId);
+          await updateQrContent({
+            id: existingQrId,
+            title: cleanTitle,
+            contentType: 'multiple_links',
+            expected_version: latest.data.content_version,
+            destination: links.find((link) => link.isActive)?.url.trim() || '',
+            description: description.trim(),
+            content: {
+              page_title: cleanTitle,
+              description: description.trim(),
+              logo_url: logoUrl.trim(),
+              links: links.map((link, index) => ({
+                ...(link.id.startsWith('temp_') ? {} : { id: link.id }),
+                title: link.title.trim(),
+                type: link.type,
+                url: link.url.trim(),
+                sort_order: index + 1,
+                is_active: link.isActive,
+              })),
+            },
+          });
+          changesApplied = true;
         }
         Toast.show({
           type: 'success',
@@ -265,12 +277,23 @@ export default function WebsiteLinksSetupScreen() {
       }
     } catch (err: any) {
       const apiErr = err?.response?.data;
+      if (err?.response?.status === 403 && ['LINK_LIMIT_REACHED', 'FEATURE_NOT_ALLOWED'].includes(apiErr?.code)) {
+        setLimitData(apiErr?.data || null);
+        setShowUpgradeModal(true);
+        return;
+      }
       if (err?.response?.status === 403 && apiErr?.code === 'QR_LIMIT_REACHED') {
         setLimitData(apiErr?.data || null);
         setShowUpgradeModal(true);
         return;
       }
-      Toast.show({ type: 'error', text1: 'Save Failed', text2: extractErrorMessage(err, 'Please try again.') });
+      Toast.show({
+        type: 'error',
+        text1: 'Save Failed',
+        text2: extractErrorMessage(err, changesApplied
+          ? 'Some changes may already be live. Check the QR and retry.'
+          : 'Please try again.'),
+      });
     } finally {
       setSaving(false);
     }
@@ -281,6 +304,19 @@ export default function WebsiteLinksSetupScreen() {
       <View style={[styles.page, styles.centered]}>
         <ActivityIndicator size="large" color="#111827" />
         <Text style={styles.loadingText}>Loading links setup...</Text>
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <AppHeader title="Website & Links" showBack />
+        <View style={[styles.card, { margin: 20, alignSelf: 'stretch' }]}>
+          <Text style={styles.cardTitle}>Could Not Load QR</Text>
+          <Text style={styles.subLabel}>{loadError}</Text>
+          <AppButton label="Retry" onPress={() => setLoadAttempt((attempt) => attempt + 1)} />
+        </View>
       </View>
     );
   }
@@ -384,6 +420,10 @@ export default function WebsiteLinksSetupScreen() {
                   {links.length} / {linkLimit} links
                 </Text>
               </View>
+
+              {links.length === 0 ? (
+                <Text style={styles.subLabel}>No links yet. Add a destination below to build your customer page.</Text>
+              ) : null}
 
               {links.map((item, idx) => (
                 <View key={item.id} style={styles.linkCard}>
@@ -561,7 +601,7 @@ const styles = StyleSheet.create({
   heroTitle: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 20 },
   heroSub: { color: '#BEF264', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
   modeSwitch: { flexDirection: 'row', backgroundColor: '#E2E8F0', borderRadius: 12, padding: 4, gap: 4 },
-  modeBtn: { flex: 1, minHeight: 42, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  modeBtn: { flex: 1, minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   modeBtnActive: { backgroundColor: '#111827' },
   modeText: { color: '#475569', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
   modeTextActive: { color: '#BEF264' },
@@ -577,7 +617,7 @@ const styles = StyleSheet.create({
   inputGroup: { gap: 6 },
   label: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   input: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -601,8 +641,8 @@ const styles = StyleSheet.create({
   linkHeader: { color: '#0F172A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   orderRow: { flexDirection: 'row', gap: 6 },
   orderBtn: {
-    width: 28,
-    height: 28,
+    width: 48,
+    height: 48,
     borderRadius: 6,
     backgroundColor: '#E2E8F0',
     alignItems: 'center',
@@ -610,8 +650,8 @@ const styles = StyleSheet.create({
   },
   orderBtnText: { color: '#0F172A', fontWeight: '700' },
   delBtn: {
-    width: 28,
-    height: 28,
+    width: 48,
+    height: 48,
     borderRadius: 6,
     backgroundColor: '#FEE2E2',
     alignItems: 'center',
@@ -620,7 +660,7 @@ const styles = StyleSheet.create({
   delBtnText: { color: '#DC2626', fontWeight: '700' },
   switchText: { color: '#475569', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12 },
   addLinkBtn: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderStyle: 'dashed',
@@ -633,6 +673,7 @@ const styles = StyleSheet.create({
   subLabel: { color: '#64748B', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12, marginTop: 4 },
   socialRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   socialChip: {
+    minHeight: 48,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
@@ -642,13 +683,13 @@ const styles = StyleSheet.create({
   },
   socialText: { color: '#0F172A', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   swatchRow: { flexDirection: 'row', gap: 12 },
-  swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent' },
+  swatch: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: 'transparent' },
   swatchActive: { borderColor: '#10B981', transform: [{ scale: 1.08 }] },
   statRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   statTitle: { color: '#1E293B', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
   statVal: { color: '#047857', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
   previewBtn: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#111827',
@@ -662,6 +703,6 @@ const styles = StyleSheet.create({
   previewTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 20, textAlign: 'center' },
   previewDesc: { fontFamily: 'PlusJakartaSans_400Regular', fontSize: 13, textAlign: 'center' },
   previewLinks: { gap: 10, marginVertical: 6 },
-  previewBtnItem: { minHeight: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  previewBtnItem: { minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   previewBtnItemText: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
 });

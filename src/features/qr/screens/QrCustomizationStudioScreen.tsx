@@ -21,9 +21,9 @@ import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSub
 import {
   getQrDesign,
   getQrDownloadMetadata,
-  QrDesignPermissions,
   updateQrDesign,
-} from '@/services/api/qr';
+} from '@/features/qr/services/qrApi';
+import type { QrDesignPermissions } from '@/types/qr';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { MediaUploader } from '@/shared/components/media-uploader';
@@ -58,6 +58,8 @@ export default function QrCustomizationStudioScreen() {
   const qrExportRef = useRef<any>(null);
 
   const [loading, setLoading] = useState(Boolean(qrId));
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>('colors');
 
@@ -88,8 +90,13 @@ export default function QrCustomizationStudioScreen() {
 
   useEffect(() => {
     if (!qrId) return;
+    let cancelled = false;
+    setLoading(true);
+    setLoadError('');
     getQrDesign(qrId)
       .then((res) => {
+        if (cancelled) return;
+        if (!res.qr) throw new Error('QR details were not returned by the server.');
         if (res.qr) {
           setQrTitle(res.qr.title);
           setQrSlug(res.qr.slug);
@@ -106,9 +113,16 @@ export default function QrCustomizationStudioScreen() {
           setPermissions(res.permissions);
         }
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [qrId]);
+      .catch((err) => {
+        if (!cancelled) setLoadError(extractErrorMessage(err, 'Could not load this QR design. Please try again.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [qrId, loadAttempt]);
 
   useEffect(() => {
     if (!pngExportRequest) return;
@@ -313,6 +327,19 @@ export default function QrCustomizationStudioScreen() {
       <View style={[styles.page, styles.centered]}>
         <ActivityIndicator size="large" color="#111827" />
         <Text style={styles.loadingText}>Loading QR Design Studio...</Text>
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <AppHeader title="QR Design Studio" showBack />
+        <View style={[styles.lockedBox, { margin: 20, alignSelf: 'stretch' }]}>
+          <Text style={styles.lockedTitle}>Could Not Load QR Design</Text>
+          <Text style={styles.lockedSub}>{loadError}</Text>
+          <AppButton label="Retry" onPress={() => setLoadAttempt((attempt) => attempt + 1)} />
+        </View>
       </View>
     );
   }
@@ -700,11 +727,11 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
   swatchRow: { flexDirection: 'row', gap: 12 },
-  swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent' },
+  swatch: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: 'transparent' },
   lightSwatch: { borderColor: '#CBD5E1' },
   swatchActive: { borderColor: '#10B981', transform: [{ scale: 1.08 }] },
   input: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -719,7 +746,7 @@ const styles = StyleSheet.create({
   optionBtn: {
     flex: 1,
     minWidth: 74,
-    minHeight: 42,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#CBD5E1',

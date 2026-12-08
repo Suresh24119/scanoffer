@@ -1,4 +1,5 @@
 import express from 'express';
+import { adminAuthLimiter } from '../middleware/rateLimiter.js';
 import withDatabase from '../utils/withDatabase.js';
 import { requireAdminAuth } from '../components/admin/adminAuth.js';
 import * as admin from '../components/admin/adminController.js';
@@ -6,8 +7,8 @@ import * as admin from '../components/admin/adminController.js';
 const router = express.Router();
 
 router.get('/auth/status', withDatabase(admin.getAdminAuthStatus));
-router.post('/auth/setup', withDatabase(admin.setupInitialAdmin));
-router.post('/auth/login', withDatabase(admin.adminLogin));
+router.post('/auth/setup', adminAuthLimiter, withDatabase(admin.setupInitialAdmin));
+router.post('/auth/login', adminAuthLimiter, withDatabase(admin.adminLogin));
 router.get('/auth/me', requireAdminAuth, withDatabase(admin.getAdminMe));
 
 router.get('/dashboard', requireAdminAuth, withDatabase(admin.getDashboard));

@@ -1,10 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { CARD_TYPES } from '../../config/qrTypes.js';
-import { sendExpoPushNotification } from '../../service/pushNotification/index.js';
 import { cleanString, escapeHtml } from '../../utils/helpers.js';
+import { recordQrScan } from '../../utils/recordQrScan.js';
 import { getCatalogueItems } from '../products/cataloguesController.js';
 
-async function renderProductCatalogue(db, res, qr, catalogueId) {
+function isSafeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function isSafeFileUrl(value) {
+  return isSafeHttpUrl(value) || /^\/uploads\/[0-9a-f-]{36}\.(?:pdf|jpg|jpeg|png|webp)$/i.test(String(value || ''));
+}
+
+async function renderProductCatalogue(db, res, qr, catalogueId, req) {
+  await recordQrScan(db, qr, {
+    visitId: randomUUID(),
+    userAgent: req.get('user-agent') || '',
+  });
   const catalogue = await db.prepare(`
     SELECT id,business_id AS businessId,name,description,selection_mode AS selectionMode,
       settings_json AS settingsJson,status
@@ -68,22 +85,6 @@ async function renderProductCatalogue(db, res, qr, catalogueId) {
     .replace('<footer class="footer">Catalogue by', `${enquiryPanel}<footer class="footer">Catalogue by`)
     .replace('</body></html>', `${enquiryScript}${enquiryTracking}</body></html>`);
   return res.status(200).send(customerPage);
-}
-
-function classifyDevice(userAgent) {
-  if (/android/i.test(userAgent)) return 'Android';
-  if (/(iphone|ipad|ipod)/i.test(userAgent)) return 'iOS';
-  return 'Other';
-}
-
-function classifyBrowser(userAgent) {
-  if (/SamsungBrowser/i.test(userAgent)) return 'Samsung Internet';
-  if (/Edg(?:e|A|iOS)?\//i.test(userAgent)) return 'Edge';
-  if (/OPR\//i.test(userAgent)) return 'Opera';
-  if (/(Firefox|FxiOS)\//i.test(userAgent)) return 'Firefox';
-  if (/(CriOS|Chrome)\//i.test(userAgent)) return 'Chrome';
-  if (/Safari\//i.test(userAgent)) return 'Safari';
-  return 'Other';
 }
 
 export const controller = async (req, res, _next, db) => {
@@ -176,31 +177,6 @@ export const controller = async (req, res, _next, db) => {
     `);
   }
 
-  // Log the scan event to SQLite for live analytics tracking
-  const scanId = randomUUID();
-  const scannedAt = new Date().toISOString();
-  const userAgent = String(req.get('user-agent') || '');
-  const deviceType = classifyDevice(userAgent);
-  const browserType = classifyBrowser(userAgent);
-  await db.prepare(`
-    INSERT INTO scan_events (id, qr_code_id, scanned_at, device_type, browser_type, content_version)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(scanId, qr.id, scannedAt, deviceType, browserType, Number(qr.contentVersion || 1));
-
-  // Best-effort Expo Push Notification to merchant on scan
-  db.prepare('SELECT expo_push_token FROM push_tokens WHERE user_id = ?').all(qr.ownerUserId)
-    .then((rows) => {
-      const tokens = rows.map((r) => r.expo_push_token);
-      if (tokens.length > 0) {
-        sendExpoPushNotification(tokens, {
-          title: 'New QR Scan!',
-          body: `"${qr.title}" was just scanned by a customer.`,
-          data: { qrId: qr.id, slug: qr.slug, scannedAt },
-        });
-      }
-    })
-    .catch(() => {});
-
   let contentData = {};
   try {
     const parsed = JSON.parse(qr.contentJson || '{}');
@@ -209,9 +185,11 @@ export const controller = async (req, res, _next, db) => {
     contentData = {};
   }
   if (qr.contentType === 'product_list' && contentData.catalogue_id) {
-    return renderProductCatalogue(db, res, qr, cleanString(contentData.catalogue_id, 80));
+    return renderProductCatalogue(db, res, qr, cleanString(contentData.catalogue_id, 80), req);
   }
-  const contentFiles = Array.isArray(contentData.files) ? contentData.files : [];
+  const contentFiles = Array.isArray(contentData.files)
+    ? contentData.files.filter((file) => isSafeFileUrl(file?.file_url || file?.fileUrl))
+    : [];
   const expiryMs = qr.expiresAt ? Date.parse(qr.expiresAt) : NaN;
   if (Number.isFinite(expiryMs) && expiryMs <= Date.now() && qr.fallbackMode === 'business_page') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -219,10 +197,14 @@ export const controller = async (req, res, _next, db) => {
   }
 
   const dest = (contentFiles[0]?.file_url || contentData.url || qr.destination || '').trim();
-  const isHttpUrl = /^https?:\/\//i.test(dest);
+  const isHttpUrl = isSafeHttpUrl(dest);
 
   // If it's a direct website or review redirect
   if ((qr.contentType === 'website' || qr.contentType === 'review') && isHttpUrl) {
+    await recordQrScan(db, qr, {
+      visitId: randomUUID(),
+      userAgent: req.get('user-agent') || '',
+    });
     res.setHeader('Cache-Control', 'no-store');
     return res.redirect(302, dest);
   }
@@ -412,13 +394,13 @@ export const controller = async (req, res, _next, db) => {
         </div>
 
         <div class="offer-card">
-          <span class="offer-badge">${badgeLabel}</span>
+          <span class="offer-badge">${escapeHtml(badgeLabel)}</span>
           <h1 class="offer-title">${escapeHtml(qr.title)}</h1>
           ${qr.description ? `<p class="offer-desc">${escapeHtml(qr.description)}</p>` : ''}
 
           ${isImage && imageFiles.length ? imageFiles.map((file) => `
             <div class="image-preview-container"><a href="${escapeHtml(file.file_url)}" target="_blank" rel="noopener"><img src="${escapeHtml(file.file_url)}" class="uploaded-image" alt="${escapeHtml(file.title || qr.title)}" /></a></div>
-          `).join('') : isImage && dest ? `
+          `).join('') : isImage && dest && isSafeFileUrl(dest) ? `
             <div class="image-preview-container">
               <a href="${escapeHtml(dest)}" target="_blank" rel="noopener">
                 <img src="${escapeHtml(dest)}" class="uploaded-image" alt="${escapeHtml(qr.title)}" />
@@ -429,7 +411,7 @@ export const controller = async (req, res, _next, db) => {
             </a>
           ` : ''}
 
-          ${isVideo && dest ? (isVideoFile ? `
+          ${isVideo && dest && isSafeFileUrl(dest) ? (isVideoFile ? `
             <div class="video-preview-container">
               <video controls playsinline class="uploaded-video" src="${escapeHtml(dest)}"></video>
             </div>

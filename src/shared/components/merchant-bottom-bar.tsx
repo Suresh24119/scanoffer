@@ -1,9 +1,10 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSubscriptionModal';
-import { checkQrEligibility, SubscriptionEligibility } from '@/services/api/subscription';
+import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { router } from '@/shared/utils/navigation';
 
 import { QrColors } from '@/shared/constants/theme';
@@ -31,7 +32,8 @@ export function MerchantBottomBar({ activeTab }: Props) {
         return;
       }
       router.push('/create-qr');
-    } catch {
+    } catch (error: any) {
+      if (error?.response?.status === 401) return;
       router.push('/create-qr');
     } finally {
       setChecking(false);
@@ -76,6 +78,7 @@ export function MerchantBottomBar({ activeTab }: Props) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Create QR code"
+        accessibilityState={{ disabled: checking, busy: checking }}
         disabled={checking}
         onPress={handleCreatePress}
         style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
@@ -126,7 +129,7 @@ export function MerchantBottomBar({ activeTab }: Props) {
 }
 
 const styles = StyleSheet.create({
-  // DS §8.1: white bg, 1px border #E2E8F0
+  // DS Â§8.1: white bg, 1px border #E2E8F0
   bottomBar: {
     position: 'absolute',
     bottom: 0,
@@ -142,10 +145,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  // DS §7.2 min 44×44
   bottomTab: {
     minWidth: 52,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
@@ -17,7 +18,7 @@ type Props = {
   isToggling?: boolean;
 };
 
-export function QrListItemCard({ item, index, onToggleStatus, isToggling }: Props) {
+function QrListItemCardComponent({ item, index, onToggleStatus, isToggling }: Props) {
   const reduceMotion = useReducedMotion();
   const isPaused = item.status === 'paused';
   const isArchived = Boolean(item.isArchived);
@@ -50,7 +51,9 @@ export function QrListItemCard({ item, index, onToggleStatus, isToggling }: Prop
   };
 
   return (
-    <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(index * 45).duration(240)}>
+    <Animated.View entering={reduceMotion || index >= 6
+      ? undefined
+      : FadeInUp.delay(index * 40).duration(220)}>
       <View style={styles.qrCard}>
         <Pressable
           accessibilityRole="button"
@@ -118,7 +121,7 @@ export function QrListItemCard({ item, index, onToggleStatus, isToggling }: Prop
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Edit ${item.title}`}
-            onPress={openDetails}
+            onPress={() => router.push({ pathname: '/edit-qr', params: { id: item.id } })}
             style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
             <Text style={styles.actionText}>Edit</Text>
           </Pressable>
@@ -143,6 +146,7 @@ export function QrListItemCard({ item, index, onToggleStatus, isToggling }: Prop
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${isPaused ? 'Activate' : 'Pause'} ${item.title}`}
+              accessibilityState={{ disabled: Boolean(isToggling), busy: Boolean(isToggling) }}
               disabled={isToggling}
               onPress={() => onToggleStatus(item)}
               style={({ pressed }) => [
@@ -160,6 +164,8 @@ export function QrListItemCard({ item, index, onToggleStatus, isToggling }: Prop
     </Animated.View>
   );
 }
+
+export const QrListItemCard = memo(QrListItemCardComponent);
 
 const styles = StyleSheet.create({
   qrCard: {
@@ -236,7 +242,7 @@ const styles = StyleSheet.create({
     borderTopColor: '#F1F5F9',
   },
   actionBtn: {
-    minHeight: 34,
+    minHeight: 48,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,

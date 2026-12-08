@@ -2,13 +2,17 @@ import { cleanText, makeProductError, newId, nowIso, sendProductError } from './
 import { getCatalogueItems } from './cataloguesController.js';
 
 async function resolvePublicCatalogue(db, publicId) {
+  const catalogueIdExpression = db.isPostgres
+    ? "(qc.content_json::jsonb ->> 'catalogue_id')"
+    : "json_extract(qc.content_json,'$.catalogue_id')";
   return db.prepare(`
     SELECT q.id AS qrId,q.slug,q.status AS qrStatus,q.is_archived AS qrArchived,
+      COALESCE(q.moderation_status,'active') AS qrModerationStatus,
       c.id AS catalogueId,c.business_id AS businessId,c.name AS catalogueName,c.description AS catalogueDescription,
       c.selection_mode AS selectionMode,c.settings_json AS settingsJson,c.status AS catalogueStatus,
       b.business_name AS businessName,b.category AS businessCategory,b.location AS businessLocation
     FROM qr_codes q JOIN qr_contents qc ON qc.qr_id=q.id
-    JOIN catalogues c ON c.id=json_extract(qc.content_json,'$.catalogue_id')
+    JOIN catalogues c ON c.id=${catalogueIdExpression}
     JOIN business_profiles b ON b.id=c.business_id
     WHERE q.slug=? AND qc.content_type='product_list'
   `).get(publicId);
@@ -27,7 +31,7 @@ export const listPublicProducts = async (req, res, _next, db) => {
   try {
     const catalogue = await resolvePublicCatalogue(db, req.params.publicId);
     if (!catalogue) return publicError(res, 'CATALOGUE_NOT_FOUND', 'This product catalogue is unavailable.');
-    if (catalogue.qrArchived || catalogue.qrStatus !== 'active' || catalogue.catalogueStatus !== 'published') return publicError(res, 'CATALOGUE_UNAVAILABLE', 'This catalogue is not currently available.');
+    if (catalogue.qrArchived || catalogue.qrStatus !== 'active' || catalogue.qrModerationStatus !== 'active' || catalogue.catalogueStatus !== 'published') return publicError(res, 'CATALOGUE_UNAVAILABLE', 'This catalogue is not currently available.');
     const categoryId = cleanText(req.query?.category_id, 80);
     const search = cleanText(req.query?.search, 100).toLowerCase();
     let products = await getCatalogueItems(db, { ...catalogue, id: catalogue.catalogueId, businessId: catalogue.businessId, settingsJson: catalogue.settingsJson });
@@ -49,7 +53,7 @@ export const listPublicProducts = async (req, res, _next, db) => {
 export const getPublicProduct = async (req, res, _next, db) => {
   try {
     const catalogue = await resolvePublicCatalogue(db, req.params.publicId);
-    if (!catalogue || catalogue.qrArchived || catalogue.qrStatus !== 'active' || catalogue.catalogueStatus !== 'published') return publicError(res, 'CATALOGUE_UNAVAILABLE', 'This catalogue is not currently available.');
+    if (!catalogue || catalogue.qrArchived || catalogue.qrStatus !== 'active' || catalogue.qrModerationStatus !== 'active' || catalogue.catalogueStatus !== 'published') return publicError(res, 'CATALOGUE_UNAVAILABLE', 'This catalogue is not currently available.');
     const membership = catalogue.selectionMode === 'all_products'
       ? true
       : await db.prepare('SELECT id FROM catalogue_products WHERE catalogue_id=? AND product_id=?').get(catalogue.catalogueId, req.params.productId);
@@ -101,7 +105,7 @@ export const getPublicProduct = async (req, res, _next, db) => {
 export const recordPublicProductEvent = async (req, res, _next, db) => {
   try {
     const catalogue = await resolvePublicCatalogue(db, req.params.publicId);
-    if (!catalogue || catalogue.qrArchived || catalogue.qrStatus !== 'active' || catalogue.catalogueStatus !== 'published') return publicError(res, 'CATALOGUE_UNAVAILABLE', 'This catalogue is not currently available.');
+    if (!catalogue || catalogue.qrArchived || catalogue.qrStatus !== 'active' || catalogue.qrModerationStatus !== 'active' || catalogue.catalogueStatus !== 'published') return publicError(res, 'CATALOGUE_UNAVAILABLE', 'This catalogue is not currently available.');
     const type = cleanText(req.body?.event_type || req.body?.eventType, 30);
     if (!['enquiry','share'].includes(type)) return publicError(res, 'INVALID_EVENT', 'Only enquiry and share events can be recorded.', 400);
     const productId = cleanText(req.body?.product_id || req.body?.productId, 80) || null;

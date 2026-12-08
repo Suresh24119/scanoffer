@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -16,7 +16,8 @@ import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSub
 import { QrListItemCard } from '@/features/qr/components/QrListItemCard';
 import { useQrList, useUpdateQrStatus } from '@/features/qr/hooks/useQr';
 import { QrItem } from '@/features/qr/types';
-import { checkQrEligibility, SubscriptionEligibility } from '@/services/api/subscription';
+import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { readSessionToken } from '@/services/auth/session';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';
 import { MerchantHeader } from '@/shared/components/merchant-header';
@@ -65,7 +66,7 @@ export default function MyQrScreen() {
     refetch,
   } = useQrList(filter === 'all' ? undefined : { status: filter }, { enabled: hasToken === true });
 
-  const { mutate: toggleStatus, isPending: isToggling } = useUpdateQrStatus();
+  const { mutate: toggleStatus, isPending: isToggling, variables: toggleVariables } = useUpdateQrStatus();
 
   const items = data?.qrCodes || [];
   const summary = data?.summary ?? {
@@ -126,19 +127,29 @@ export default function MyQrScreen() {
         return;
       }
       router.push('/create-qr');
-    } catch {
+    } catch (error: any) {
+      if (error?.response?.status === 401) return;
       router.push('/create-qr');
     } finally {
       setCheckingEligibility(false);
     }
   };
 
-  const handleToggleStatus = (item: QrItem) => {
+  const handleToggleStatus = useCallback((item: QrItem) => {
     toggleStatus({
       id: item.id,
       status: item.status === 'active' ? 'paused' : 'active',
     });
-  };
+  }, [toggleStatus]);
+
+  const renderQrItem = useCallback(({ item, index }: { item: QrItem; index: number }) => (
+    <QrListItemCard
+      item={item}
+      index={index}
+      onToggleStatus={handleToggleStatus}
+      isToggling={isToggling && toggleVariables?.id === item.id}
+    />
+  ), [handleToggleStatus, isToggling, toggleVariables?.id]);
 
   return (
     <View style={styles.page}>
@@ -231,6 +242,10 @@ export default function MyQrScreen() {
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
+          initialNumToRender={6}
+          maxToRenderPerBatch={8}
+          updateCellsBatchingPeriod={40}
+          windowSize={7}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={(): void => { void refetch(); }} tintColor={QrColors.green} />}
           contentContainerStyle={[styles.listContent, { paddingBottom: 110 + insets.bottom }]}
           ListHeaderComponent={
@@ -329,14 +344,7 @@ export default function MyQrScreen() {
               ) : null}
             </View>
           }
-          renderItem={({ item, index }) => (
-            <QrListItemCard
-              item={item}
-              index={index}
-              onToggleStatus={handleToggleStatus}
-              isToggling={isToggling}
-            />
-          )}
+          renderItem={renderQrItem}
         />
       )}
 
@@ -394,17 +402,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   clearBtn: {
-    minWidth: 36,
-    minHeight: 36,
+    minWidth: 48,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterRow: { flexDirection: 'row', gap: 8 },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterChip: {
-    minHeight: 38,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 10,
     borderRadius: 999,
     backgroundColor: QrColors.input,
     borderWidth: 1,
@@ -413,9 +421,11 @@ const styles = StyleSheet.create({
   filterChipActive: { backgroundColor: QrColors.green, borderColor: QrColors.green },
   filterText: { color: '#64748B', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12, fontWeight: '600' },
   filterTextActive: { color: '#FFFFFF' },
-  sortRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sortRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   sortLabel: { color: '#64748B', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12, marginRight: 2 },
   sortChip: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
@@ -431,8 +441,8 @@ const styles = StyleSheet.create({
   sortTextActive: { color: '#FFFFFF' },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   loadingText: { color: QrColors.muted, fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
-  listContent: { padding: 20, gap: 14 },
-  headerCards: { gap: 12 },
+  listContent: { padding: 20, gap: 10 },
+  headerCards: { gap: 10 },
   usageCard: {
     backgroundColor: '#0B1220',
     borderRadius: 18,
@@ -465,7 +475,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   usageCtaBtn: {
-    minHeight: 42,
+    minHeight: 48,
     paddingHorizontal: 14,
     borderRadius: 12,
     backgroundColor: '#10B981',

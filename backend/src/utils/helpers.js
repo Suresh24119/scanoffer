@@ -4,9 +4,17 @@ export function cleanString(value, maxLength) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
 }
 
+export function parseBoolean(value, fallback = false) {
+  if (typeof value === 'boolean') return value;
+  if (value === 1 || value === '1' || (typeof value === 'string' && value.trim().toLowerCase() === 'true')) return true;
+  if (value === 0 || value === '0' || (typeof value === 'string' && value.trim().toLowerCase() === 'false')) return false;
+  return fallback;
+}
+
 export function normalizePhone(value) {
   if (typeof value !== 'string') return null;
   const raw = value.trim();
+  if (!/^\+[0-9\s().-]+$/.test(raw)) return null;
   const digits = raw.replace(/\D/g, '');
   if (!raw.startsWith('+') || digits.length < 8 || digits.length > 15 || digits.startsWith('0')) {
     return null;

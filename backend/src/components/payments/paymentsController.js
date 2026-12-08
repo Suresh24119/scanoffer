@@ -13,16 +13,27 @@ export async function activatePaidPlan(db, userId, { planId, provider, providerP
   const paymentId = `pay_${randomUUID().slice(0, 12)}`;
   const invoiceId = `inv_${randomUUID().slice(0, 12)}`;
   const subscriptionId = `sub_${randomUUID().slice(0, 12)}`;
-  const invoiceNumber = `SO-${Date.now().toString().slice(-6)}`;
-
-  const business = await db.prepare('SELECT id, plan FROM business_profiles WHERE user_id = ?').get(userId);
-  const prevPlan = business?.plan || 'free';
+  const invoiceNumber = `SO-${now.getTime()}-${randomUUID().slice(0, 8).toUpperCase()}`;
 
   await db.exec('BEGIN IMMEDIATE');
   try {
-    const alreadyPaid = await db.prepare('SELECT id, plan_id FROM payments WHERE provider = ? AND provider_payment_id = ?')
+    if (db.isPostgres) {
+      await db.prepare('SELECT pg_advisory_xact_lock(hashtext(?))').get(String(providerPaymentId));
+    }
+    const business = await db.prepare(`
+      SELECT id, plan FROM business_profiles WHERE user_id = ? ${db.isPostgres ? 'FOR UPDATE' : ''}
+    `).get(userId);
+    const prevPlan = business?.plan || 'free';
+    const alreadyPaid = await db.prepare('SELECT id, user_id, checkout_id, plan_id, amount_paise FROM payments WHERE provider = ? AND provider_payment_id = ?')
       .get(provider, providerPaymentId);
     if (alreadyPaid) {
+      if (
+        alreadyPaid.user_id !== userId || alreadyPaid.checkout_id !== checkoutId ||
+        Number(alreadyPaid.amount_paise) !== Number(amountPaise)
+      ) {
+        await db.exec('ROLLBACK');
+        throw new Error('Payment identifier is already associated with a different checkout.');
+      }
       if (checkoutId) {
         await db.prepare("UPDATE subscription_checkouts SET status = 'paid' WHERE id = ? AND user_id = ?")
           .run(checkoutId, userId);
@@ -31,6 +42,12 @@ export async function activatePaidPlan(db, userId, { planId, provider, providerP
       const eligibility = await checkQrEligibility(db, userId);
       return { paymentId: alreadyPaid.id, plan: getPlanById(alreadyPaid.plan_id), eligibility };
     }
+
+    await db.prepare(`
+      UPDATE subscriptions
+      SET status = 'superseded', auto_renew = 0, updated_at = ?
+      WHERE user_id = ? AND status IN ('active', 'cancelled') AND expires_at > ?
+    `).run(nowIso, userId, nowIso);
 
     await db.prepare(`
       INSERT INTO subscriptions (id, user_id, plan_id, provider, status, billing_cycle, starts_at, expires_at, auto_renew, created_at, updated_at)
@@ -61,7 +78,7 @@ export async function activatePaidPlan(db, userId, { planId, provider, providerP
 
     await db.exec('COMMIT');
   } catch (err) {
-    await db.exec('ROLLBACK');
+    await db.exec('ROLLBACK').catch(() => {});
     throw err;
   }
 
@@ -99,9 +116,13 @@ export async function refreshRazorpayCheckout(db, userId, checkout) {
     throw new Error('Provider reference mismatch');
   }
 
-  if (providerLink.status === 'paid' && Number(providerLink.amount_paid || 0) >= Number(checkout.amount_paise)) {
+  if (
+    providerLink.status === 'paid' &&
+    String(providerLink.currency || '') === String(checkout.currency || 'INR') &&
+    Number(providerLink.amount_paid || 0) === Number(checkout.amount_paise)
+  ) {
     const payments = Array.isArray(providerLink.payments) ? providerLink.payments : [];
-    const confirmedPayment = payments.find((item) => item.status === 'captured' || providerLink.status === 'paid');
+    const confirmedPayment = payments.find((item) => item.status === 'captured');
     const providerPaymentId = confirmedPayment?.payment_id || confirmedPayment?.id || '';
     if (!providerPaymentId) return { status: 'pending', paymentVerified: false };
     const activated = await activatePaidPlan(db, userId, {
@@ -149,7 +170,14 @@ export const verifyRazorpayPayment = async (req, res, _next, db) => {
   } catch {
     return res.status(503).json({ success: false, code: 'PAYMENT_STATUS_UNAVAILABLE', error: 'Payment status could not be checked. Please retry.' });
   }
-  if (providerLink.status !== 'paid' || Number(providerLink.amount_paid || 0) < Number(checkout.amount_paise)) {
+  const capturedPayment = (Array.isArray(providerLink.payments) ? providerLink.payments : [])
+    .some((item) => item.status === 'captured' && [item.payment_id, item.id].includes(paymentId));
+  if (
+    providerLink.status !== 'paid' ||
+    String(providerLink.currency || '') !== String(checkout.currency || 'INR') ||
+    Number(providerLink.amount_paid || 0) !== Number(checkout.amount_paise) ||
+    !capturedPayment
+  ) {
     return res.status(409).json({ success: false, code: 'PAYMENT_NOT_CAPTURED', error: 'Razorpay has not confirmed the full payment yet.' });
   }
 
@@ -253,7 +281,11 @@ export const handleWebhook = async (req, res, _next, db) => {
     const checkout = paymentLinkId
       ? await db.prepare('SELECT * FROM subscription_checkouts WHERE payment_link_id = ?').get(paymentLinkId)
       : null;
-    if (!checkout || String(link?.reference_id || '') !== checkout.id || link?.status !== 'paid' || Number(link?.amount_paid || 0) < Number(checkout.amount_paise)) {
+    if (
+      !checkout || String(link?.reference_id || '') !== checkout.id || link?.status !== 'paid' ||
+      String(link?.currency || '') !== String(checkout.currency || 'INR') ||
+      Number(link?.amount_paid || 0) !== Number(checkout.amount_paise)
+    ) {
       return res.status(400).json({ success: false, code: 'PAYMENT_LINK_MISMATCH', error: 'Payment Link details do not match a pending checkout.' });
     }
     const providerPaymentId = String(payment?.id || link?.payments?.[0]?.payment_id || link?.payments?.[0]?.id || '');
@@ -272,8 +304,16 @@ export const handleWebhook = async (req, res, _next, db) => {
     .prepare(`
       INSERT INTO payment_webhook_events (id, provider, event_id, event_type, payload, processed_at)
       VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (provider, event_id) DO NOTHING
     `)
-    .run(randomUUID(), provider, eventId, eventType, JSON.stringify(eventBody || {}), new Date().toISOString());
+    .run(randomUUID(), provider, eventId, eventType, JSON.stringify({
+      event: eventType,
+      payment_link_id: String(eventBody?.payload?.payment_link?.entity?.id || ''),
+      reference_id: String(eventBody?.payload?.payment_link?.entity?.reference_id || ''),
+      payment_id: String(eventBody?.payload?.payment?.entity?.id || ''),
+      amount_paise: Number(eventBody?.payload?.payment_link?.entity?.amount_paid || 0),
+      currency: String(eventBody?.payload?.payment_link?.entity?.currency || ''),
+    }), new Date().toISOString());
 
   return res.json({ success: true, received: true, provider, event: eventType });
 };

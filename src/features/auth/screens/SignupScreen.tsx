@@ -25,7 +25,7 @@ import { AppHeader } from '@/shared/components/app-header';
 import { FormField } from '@/shared/components/form-field';
 import { DS, QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
-import { extractErrorMessage } from '@/shared/utils/normalize';
+import { extractErrorMessage, isValidInternationalPhone } from '@/shared/utils/normalize';
 
 const CATEGORIES = [
   'Cafe & Restaurant',
@@ -55,18 +55,17 @@ export default function SignupScreen() {
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
 
   // Messages & Mutations
-  const [notice, setNotice] = useState('');
   const [errorNotice, setErrorNotice] = useState('');
+  const notice = '';
 
-  const requestSignupMutation = useRequestSignup();
-  const loading = requestSignupMutation.isPending;
+  const signupRequestMutation = useRequestSignup();
+  const loading = signupRequestMutation.isPending;
 
   // Validation for Step 1
   const validateStep1 = (): boolean => {
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
-    const cleanPass = password.trim();
 
     if (!cleanName || cleanName.length < 2) {
       setErrorNotice('Please enter your full name (at least 2 characters).');
@@ -76,12 +75,12 @@ export default function SignupScreen() {
       setErrorNotice('Please enter a valid business email address.');
       return false;
     }
-    if (!cleanPhone || cleanPhone.length < 7) {
-      setErrorNotice('Please enter your valid mobile number.');
+    if (!isValidInternationalPhone(cleanPhone)) {
+      setErrorNotice('Enter a valid phone number with country code, such as +91 98765 43210.');
       return false;
     }
-    if (!cleanPass || cleanPass.length < 6) {
-      setErrorNotice('Please create a password of at least 6 characters.');
+    if (password.length < 8) {
+      setErrorNotice('Please create a password of at least 8 characters.');
       return false;
     }
 
@@ -153,28 +152,24 @@ export default function SignupScreen() {
 
     try {
       setErrorNotice('');
-      await requestSignupMutation.mutateAsync({
+      await signupRequestMutation.mutateAsync({
         fullName: name.trim(),
         phone: phone.trim(),
         email: cleanEmail,
-        password: password.trim(),
+        password,
         businessName: business.trim(),
         category,
         location: location.trim(),
       });
-
       router.push({
         pathname: '/otp',
-        params: {
-          email: cleanEmail,
-          type: 'signup',
-        },
+        params: { email: cleanEmail, type: 'signup' },
       });
     } catch (err) {
       setErrorNotice(
         extractErrorMessage(
           err,
-          'Could not send verification code. Please check your network and try again.'
+          'Could not send the verification code. Please check your connection and try again.'
         )
       );
     }
@@ -231,7 +226,7 @@ export default function SignupScreen() {
               <View style={styles.sectionCopy}>
                 <Text style={styles.sectionTitle}>Personal details</Text>
                 <Text style={styles.sectionSubtitle}>
-                  We will send a security OTP to your email
+                  Create your merchant account with an email and password
                 </Text>
               </View>
             </View>
@@ -273,7 +268,7 @@ export default function SignupScreen() {
             />
 
             <FormField
-              label="Password (min 6 chars) *"
+              label="Password (min 8 chars) *"
               value={password}
               onChangeText={(t) => {
                 setPassword(t);
@@ -397,8 +392,8 @@ export default function SignupScreen() {
               <View style={styles.primaryActionWrap}>
                 <AppButton
                   disabled={loading}
-                  label={loading ? 'Creating...' : 'Confirm & Create Account'}
-                  trailing="✓"
+                  label={loading ? 'Sending code...' : 'Continue to Email Verification'}
+                  trailing="→"
                   onPress={handleFinalSubmit}
                 />
               </View>
@@ -508,7 +503,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   prevButton: {
-    minHeight: 44,
+    minHeight: 48,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#DDE7ED',
@@ -539,7 +534,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   loginBtn: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: 6,
   },

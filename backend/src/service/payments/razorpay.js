@@ -26,7 +26,11 @@ function authHeaders() {
 async function razorpayRequest(path, options = {}) {
   let response;
   try {
-    response = await fetch(`${API_BASE}${path}`, { ...options, headers: { ...authHeaders(), ...(options.headers || {}) } });
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      signal: options.signal ?? AbortSignal.timeout(15_000),
+      headers: { ...authHeaders(), ...(options.headers || {}) },
+    });
   } catch {
     throw new RazorpayError('PAYMENT_PROVIDER_UNAVAILABLE', 'Razorpay could not be reached. Please retry checkout.');
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +20,7 @@ import {
   getSubscriptionPreferences,
   restorePurchases,
   updateSubscriptionPreferences,
-} from '@/services/api/subscription';
+} from '@/features/plans/services/subscriptionApi';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { DS } from '@/shared/constants/theme';
@@ -36,7 +36,12 @@ export default function ManageSubscriptionScreen() {
     queryFn: getCurrentSubscription,
   });
 
-  const { data: prefsRes } = useQuery({
+  const {
+    data: prefsRes,
+    isLoading: loadingPreferences,
+    isError: preferencesLoadError,
+    refetch: refetchPreferences,
+  } = useQuery({
     queryKey: ['subscription', 'preferences'],
     queryFn: getSubscriptionPreferences,
   });
@@ -44,6 +49,7 @@ export default function ManageSubscriptionScreen() {
   const [renewalReminders, setRenewalReminders] = useState(true);
   const [expiryNotifs, setExpiryNotifs] = useState(true);
   const [paymentNotifs, setPaymentNotifs] = useState(true);
+  const [savingPreferences, setSavingPreferences] = useState(false);
 
   useEffect(() => {
     if (prefsRes?.data) {
@@ -93,6 +99,12 @@ export default function ManageSubscriptionScreen() {
     key: 'renewal_reminders' | 'expiry_notifications' | 'payment_notifications',
     val: boolean,
   ) => {
+    if (savingPreferences || loadingPreferences || preferencesLoadError) return;
+    const previous = {
+      renewal_reminders: renewalReminders,
+      expiry_notifications: expiryNotifs,
+      payment_notifications: paymentNotifs,
+    };
     const next = {
       renewal_reminders: key === 'renewal_reminders' ? val : renewalReminders,
       expiry_notifications: key === 'expiry_notifications' ? val : expiryNotifs,
@@ -101,7 +113,20 @@ export default function ManageSubscriptionScreen() {
     setRenewalReminders(next.renewal_reminders);
     setExpiryNotifs(next.expiry_notifications);
     setPaymentNotifs(next.payment_notifications);
-    updateSubscriptionPreferences(next).catch(() => {});
+    setSavingPreferences(true);
+    void updateSubscriptionPreferences(next)
+      .then(() => queryClient.invalidateQueries({ queryKey: ['subscription', 'preferences'] }))
+      .catch((err) => {
+        setRenewalReminders(previous.renewal_reminders);
+        setExpiryNotifs(previous.expiry_notifications);
+        setPaymentNotifs(previous.payment_notifications);
+        Toast.show({
+          type: 'error',
+          text1: 'Preferences Not Saved',
+          text2: extractErrorMessage(err, 'Please check your connection and retry.'),
+        });
+      })
+      .finally(() => setSavingPreferences(false));
   };
 
   const confirmCancel = () => {
@@ -177,7 +202,7 @@ export default function ManageSubscriptionScreen() {
             <View style={styles.card}>
               <Text style={styles.cardHeading}>Plan &amp; Billing Actions</Text>
               <AppButton
-                label="Upgrade / Change Plan →"
+                label="Upgrade / Change Plan â†’"
                 onPress={() => router.push('/plans')}
               />
               <Pressable
@@ -208,10 +233,17 @@ export default function ManageSubscriptionScreen() {
             {/* Subscription Settings */}
             <View style={styles.card}>
               <Text style={styles.cardHeading}>Subscription Preferences</Text>
+              {preferencesLoadError ? (
+                <View>
+                  <Text style={styles.prefHint}>Could not load saved preferences. Retry before changing them.</Text>
+                  <AppButton label="Retry preferences" variant="secondary" onPress={() => { void refetchPreferences(); }} />
+                </View>
+              ) : null}
               <View style={styles.prefRow}>
                 <Text style={styles.prefLabel}>Renewal Reminders</Text>
                 <Switch
                   value={renewalReminders}
+                  disabled={loadingPreferences || preferencesLoadError || savingPreferences}
                   onValueChange={(v) => handleTogglePref('renewal_reminders', v)}
                   trackColor={{ false: '#CBD5E1', true: '#162D4A' }}
                 />
@@ -220,6 +252,7 @@ export default function ManageSubscriptionScreen() {
                 <Text style={styles.prefLabel}>Expiry Notifications</Text>
                 <Switch
                   value={expiryNotifs}
+                  disabled={loadingPreferences || preferencesLoadError || savingPreferences}
                   onValueChange={(v) => handleTogglePref('expiry_notifications', v)}
                   trackColor={{ false: '#CBD5E1', true: '#162D4A' }}
                 />
@@ -228,6 +261,7 @@ export default function ManageSubscriptionScreen() {
                 <Text style={styles.prefLabel}>Payment Receipts &amp; Alerts</Text>
                 <Switch
                   value={paymentNotifs}
+                  disabled={loadingPreferences || preferencesLoadError || savingPreferences}
                   onValueChange={(v) => handleTogglePref('payment_notifications', v)}
                   trackColor={{ false: '#CBD5E1', true: '#162D4A' }}
                 />
@@ -284,7 +318,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#DDE7ED',
     borderRadius: 8,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -294,7 +328,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FECACA',
     borderRadius: 8,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -306,4 +340,5 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   prefLabel: { color: '#334155', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 13.5 },
+  prefHint: { color: '#B45309', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12 },
 });

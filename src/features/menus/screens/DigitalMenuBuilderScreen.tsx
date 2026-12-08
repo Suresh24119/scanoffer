@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -22,15 +22,14 @@ import {
   createMenuCategory,
   deleteMenuCategory,
   deleteMenuItem,
-  DigitalMenu,
   getMenuDetails,
   getMenus,
-  MenuCategory,
-  MenuItemRecord,
+  linkMenuQr,
   toggleMenuItemAvailability,
   updateMenuItem,
-} from '@/services/api/menus';
-import { SubscriptionEligibility } from '@/services/api/subscription';
+} from '@/features/menus/services/menusApi';
+import type { DigitalMenu, MenuCategory, MenuItemRecord } from '@/types/menus';
+import type { SubscriptionEligibility } from '@/types/subscription';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { MediaUploader } from '@/shared/components/media-uploader';
@@ -43,6 +42,7 @@ export default function DigitalMenuBuilderScreen() {
   const existingQrId = params.qrId || '';
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [menu, setMenu] = useState<DigitalMenu | null>(null);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [items, setItems] = useState<MenuItemRecord[]>([]);
@@ -72,40 +72,56 @@ export default function DigitalMenuBuilderScreen() {
   const [itemBestseller, setItemBestseller] = useState(false);
   const [savingItem, setSavingItem] = useState(false);
   const [creatingQr, setCreatingQr] = useState(false);
+  const [pendingQrId, setPendingQrId] = useState('');
 
   const createQrMutation = useCreateQr();
 
   const loadOrInitMenu = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const listRes = await getMenus();
-      let activeMenu = listRes.data?.[0];
+      const menus = listRes.data || [];
+      let activeMenu: DigitalMenu | undefined;
+      if (existingQrId) {
+        activeMenu = menus.find((candidate) => candidate.qrCodeId === existingQrId);
+        if (!activeMenu) {
+          activeMenu = menus.find((candidate) => !candidate.qrCodeId);
+          if (activeMenu) {
+            await linkMenuQr(activeMenu.id, existingQrId);
+            activeMenu = { ...activeMenu, qrCodeId: existingQrId };
+          } else {
+            const created = await createMenu({
+              name: 'The Food Corner Menu',
+              description: 'Fresh Food. Digital Experience.',
+              qrCodeId: existingQrId,
+            });
+            activeMenu = created.data;
+          }
+        }
+      } else {
+        activeMenu = menus.find((candidate) => !candidate.qrCodeId);
+      }
       if (!activeMenu) {
         const created = await createMenu({
           name: 'The Food Corner Menu',
           description: 'Fresh Food. Digital Experience.',
-          qrCodeId: existingQrId,
         });
         activeMenu = created.data;
       }
 
       const details = await getMenuDetails(activeMenu.id);
+      if (!details.menu) throw new Error('The menu response was incomplete. Please retry.');
       setMenu(details.menu);
       setCategories(details.categories || []);
       setItems(details.items || []);
-      if (details.categories?.length && !itemCatId) {
-        setItemCatId(details.categories[0].id);
-      }
+      setItemCatId((current) => current || details.categories?.[0]?.id || '');
     } catch (err: any) {
-      Toast.show({
-        type: 'error',
-        text1: 'Could Not Load Menu',
-        text2: extractErrorMessage(err, 'Please try again.'),
-      });
+      setLoadError(extractErrorMessage(err, 'Could not load the menu. Please retry.'));
     } finally {
       setLoading(false);
     }
-  }, [existingQrId, itemCatId]);
+  }, [existingQrId]);
 
   useEffect(() => {
     void loadOrInitMenu();
@@ -114,7 +130,8 @@ export default function DigitalMenuBuilderScreen() {
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       const catMatch = selectedCategory === 'all' || item.categoryId === selectedCategory;
-      const dietMatch = dietFilter === 'all' || item.foodType === dietFilter;
+      const dietMatch = dietFilter === 'all' ||
+        (dietFilter === 'veg' ? item.foodType === 'veg' || item.foodType === 'vegan' : item.foodType === dietFilter);
       const q = search.trim().toLowerCase();
       const searchMatch =
         !q ||
@@ -154,15 +171,19 @@ export default function DigitalMenuBuilderScreen() {
 
   const handleSaveItem = async () => {
     if (!menu) return;
-    if (!itemName.trim() || !itemPrice.trim()) {
-      Toast.show({ type: 'error', text1: 'Name & Price Required' });
+    if (!itemName.trim() || !itemPrice.trim() || !itemCatId) {
+      Toast.show({ type: 'error', text1: 'Name, Category & Price Required' });
       return;
     }
 
     const priceNum = Number(itemPrice);
     const saleNum = itemSalePrice.trim() ? Number(itemSalePrice) : null;
-    if (saleNum !== null && saleNum > priceNum) {
-      Toast.show({ type: 'error', text1: 'Invalid Sale Price', text2: 'Sale price cannot exceed regular price.' });
+    if (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 1_000_000_000) {
+      Toast.show({ type: 'error', text1: 'Invalid Regular Price', text2: 'Enter a valid price from 0 to 1,000,000,000.' });
+      return;
+    }
+    if (saleNum !== null && (!Number.isFinite(saleNum) || saleNum < 0 || saleNum > priceNum)) {
+      Toast.show({ type: 'error', text1: 'Invalid Sale Price', text2: 'Sale price must be between 0 and the regular price.' });
       return;
     }
 
@@ -238,6 +259,8 @@ export default function DigitalMenuBuilderScreen() {
       Toast.show({ type: 'success', text1: 'Category Added' });
     } catch (err: any) {
       if (err?.response?.status === 403) {
+        const apiErr = err?.response?.data;
+        setLimitData(apiErr?.data || { message: apiErr?.error });
         setShowCatModal(false);
         setShowUpgradeModal(true);
         return;
@@ -246,37 +269,61 @@ export default function DigitalMenuBuilderScreen() {
     }
   };
 
+  const handleDeleteCategory = async (category: MenuCategory) => {
+    try {
+      await deleteMenuCategory(category.id);
+      const nextCategoryId = categories.find((candidate) => candidate.id !== category.id)?.id || '';
+      setCategories((prev) => prev.filter((candidate) => candidate.id !== category.id));
+      setItems((prev) => prev.filter((item) => item.categoryId !== category.id));
+      setItemCatId((current) => current === category.id ? nextCategoryId : current);
+      setSelectedCategory((current) => current === category.id ? 'all' : current);
+      Toast.show({ type: 'success', text1: 'Category Removed' });
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could Not Remove Category',
+        text2: extractErrorMessage(err, 'The category may still contain menu items.'),
+      });
+    }
+  };
+
   const handleGenerateMenuQr = async () => {
     if (!menu) return;
     if (existingQrId) {
       Toast.show({
         type: 'success',
-        text1: 'Permanent Menu QR Updated',
-        text2: 'Menu changes are live without reprinting.',
+        text1: 'Menu Saved',
+        text2: 'Changes to this linked menu are already live.',
       });
       router.back();
       return;
     }
 
     setCreatingQr(true);
+    let qrId = pendingQrId;
     try {
-      const res = await createQrMutation.mutateAsync({
-        title: menu.name,
-        contentType: 'menu',
-        destination: `menu://${menu.id}`,
-        description: `${categories.length} categories • ${items.length} items • ${menu.description}`,
-        isDynamic: true,
-        design: {
-          foreground_color: '#111827',
-          background_color: '#FFFFFF',
-          frame_text: 'Scan To View Menu',
-        },
-        content: { menu_id: menu.id },
-      });
+      if (!qrId) {
+        const res = await createQrMutation.mutateAsync({
+          title: menu.name,
+          contentType: 'menu',
+          description: `${categories.length} categories â€¢ ${items.length} items â€¢ ${menu.description}`,
+          isDynamic: true,
+          design: {
+            foreground_color: '#111827',
+            background_color: '#FFFFFF',
+            frame_text: 'Scan To View Menu',
+          },
+          content: { menu_id: menu.id },
+        });
 
-      if (res.success && res.qr?.id) {
-        router.replace({ pathname: '/qr-success', params: { id: res.qr.id, title: res.qr.title } });
+        if (!res.success || !res.qr?.id) throw new Error('The QR was not created. Please retry.');
+        qrId = res.qr.id;
+        setPendingQrId(qrId);
       }
+
+      await linkMenuQr(menu.id, qrId);
+      setPendingQrId('');
+      router.replace({ pathname: '/qr-success', params: { id: qrId, title: menu.name } });
     } catch (err: any) {
       const apiErr = err?.response?.data;
       if (err?.response?.status === 403 && apiErr?.code === 'QR_LIMIT_REACHED') {
@@ -284,7 +331,13 @@ export default function DigitalMenuBuilderScreen() {
         setShowUpgradeModal(true);
         return;
       }
-      Toast.show({ type: 'error', text1: 'Could Not Create QR', text2: extractErrorMessage(err, 'Try again.') });
+      const message = extractErrorMessage(err, 'Try again.');
+      Toast.show({
+        type: 'error',
+        text1: qrId ? 'QR Created, Link Pending' : 'Could Not Create QR',
+        text2: qrId ? `${message} Tap â€œFinish QR Setupâ€ to retry linking.` : message,
+        visibilityTime: 6000,
+      });
     } finally {
       setCreatingQr(false);
     }
@@ -299,6 +352,18 @@ export default function DigitalMenuBuilderScreen() {
     );
   }
 
+  if (!menu) {
+    return (
+      <View style={styles.page}>
+        <AppHeader title="Digital Menu Builder" showBack />
+        <View style={{ padding: 20, gap: 14 }}>
+          <Text style={styles.errorText}>{loadError || 'Could not load the digital menu.'}</Text>
+          <AppButton label="Retry" onPress={() => { void loadOrInitMenu(); }} />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.page}>
       <AppHeader title="Digital Menu Builder" showBack />
@@ -306,6 +371,11 @@ export default function DigitalMenuBuilderScreen() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}>
+        {loadError ? (
+          <Pressable accessibilityRole="button" onPress={() => { void loadOrInitMenu(); }} style={styles.loadErrorCard}>
+            <Text style={styles.errorText}>{loadError} Tap to retry.</Text>
+          </Pressable>
+        ) : null}
         <View style={styles.heroCard}>
           <Text style={styles.heroTitle}>{menu?.name || 'The Food Corner'}</Text>
           <Text style={styles.heroSub}>{menu?.description || 'Fresh Food. Digital Experience.'}</Text>
@@ -368,8 +438,8 @@ export default function DigitalMenuBuilderScreen() {
         <View style={styles.dietRow}>
           {([
             { id: 'all', label: 'All Items' },
-            { id: 'veg', label: '● Veg' },
-            { id: 'non_veg', label: '● Non-Veg' },
+            { id: 'veg', label: 'â— Veg' },
+            { id: 'non_veg', label: 'â— Non-Veg' },
           ] as const).map((d) => {
             const active = dietFilter === d.id;
             return (
@@ -385,8 +455,8 @@ export default function DigitalMenuBuilderScreen() {
 
         {filteredItems.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No dishes yet</Text>
-            <Text style={styles.emptySub}>Tap "+ Add Item" above to build your digital menu.</Text>
+            <Text style={styles.emptyTitle}>{items.length === 0 ? 'No dishes yet' : 'No matching dishes'}</Text>
+            <Text style={styles.emptySub}>{items.length === 0 ? 'Tap "+ Add Item" above to build your digital menu.' : 'Change the category, diet filter, or search text.'}</Text>
           </View>
         ) : (
           filteredItems.map((item) => {
@@ -399,7 +469,7 @@ export default function DigitalMenuBuilderScreen() {
                     <Image source={{ uri: item.imageUrl }} style={styles.foodThumb} />
                   ) : (
                     <View style={styles.foodPlaceholder}>
-                      <Text style={{ fontSize: 20 }}>🍽️</Text>
+                      <Text style={{ fontSize: 20 }}>ðŸ½ï¸</Text>
                     </View>
                   )}
                   <View style={{ flex: 1, gap: 3 }}>
@@ -414,9 +484,9 @@ export default function DigitalMenuBuilderScreen() {
 
                     <Text style={styles.itemTitle}>{item.name}</Text>
                     <View style={styles.priceRow}>
-                      <Text style={styles.salePrice}>₹{displayPrice}</Text>
+                      <Text style={styles.salePrice}>â‚¹{displayPrice}</Text>
                       {item.salePrice !== null && item.salePrice < item.price ? (
-                        <Text style={styles.strikePrice}>₹{item.price}</Text>
+                        <Text style={styles.strikePrice}>â‚¹{item.price}</Text>
                       ) : null}
                     </View>
                   </View>
@@ -455,8 +525,8 @@ export default function DigitalMenuBuilderScreen() {
 
         <AppButton
           disabled={creatingQr}
-          label={creatingQr ? 'Generating QR...' : existingQrId ? 'Save & Return to QR' : 'Generate Permanent Menu QR'}
-          trailing="→"
+          label={creatingQr ? 'Setting up QR...' : existingQrId ? 'Save & Return to QR' : pendingQrId ? 'Finish QR Setup' : 'Generate Permanent Menu QR'}
+          trailing="â†’"
           onPress={() => { void handleGenerateMenuQr(); }}
         />
       </ScrollView>
@@ -503,7 +573,7 @@ export default function DigitalMenuBuilderScreen() {
 
               <View style={styles.twoCol}>
                 <View style={{ flex: 1, gap: 6 }}>
-                  <Text style={styles.label}>Regular Price (₹) *</Text>
+                  <Text style={styles.label}>Regular Price (â‚¹) *</Text>
                   <TextInput
                     keyboardType="numeric"
                     value={itemPrice}
@@ -514,7 +584,7 @@ export default function DigitalMenuBuilderScreen() {
                   />
                 </View>
                 <View style={{ flex: 1, gap: 6 }}>
-                  <Text style={styles.label}>Discount Price (₹)</Text>
+                  <Text style={styles.label}>Discount Price (â‚¹)</Text>
                   <TextInput
                     keyboardType="numeric"
                     value={itemSalePrice}
@@ -594,11 +664,7 @@ export default function DigitalMenuBuilderScreen() {
             {categories.map((c) => (
               <View key={c.id} style={styles.catRow}>
                 <Text style={styles.catRowText}>{c.name}</Text>
-                <Pressable
-                  onPress={async () => {
-                    await deleteMenuCategory(c.id).catch(() => {});
-                    setCategories((prev) => prev.filter((x) => x.id !== c.id));
-                  }}>
+                <Pressable accessibilityRole="button" onPress={() => { void handleDeleteCategory(c); }}>
                   <Text style={styles.delBtnText}>Remove</Text>
                 </Pressable>
               </View>
@@ -614,7 +680,7 @@ export default function DigitalMenuBuilderScreen() {
           <View style={styles.previewPhone}>
             <View style={styles.previewHeader}>
               <Text style={styles.previewTitle}>{menu?.name || 'The Food Corner'}</Text>
-              <Text style={styles.previewSub}>Digital Food Menu · Always Updated</Text>
+              <Text style={styles.previewSub}>Digital Food Menu Â· Always Updated</Text>
             </View>
             <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 10 }}>
               {items
@@ -626,7 +692,7 @@ export default function DigitalMenuBuilderScreen() {
                       <Text style={styles.previewDishDesc}>{i.description || i.categoryName}</Text>
                     </View>
                     <Text style={styles.previewDishPrice}>
-                      ₹{i.salePrice !== null ? i.salePrice : i.price}
+                      â‚¹{i.salePrice !== null ? i.salePrice : i.price}
                     </Text>
                   </View>
                 ))}
@@ -656,6 +722,8 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#F7FEE7' },
   centered: { alignItems: 'center', justifyContent: 'center', gap: 10 },
   loadingText: { color: '#475569', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 13 },
+  errorText: { color: '#991B1B', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13, lineHeight: 19 },
+  loadErrorCard: { backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, borderRadius: 14, padding: 14 },
   content: { padding: 18, gap: 12 },
   heroCard: { backgroundColor: '#111827', borderRadius: 18, padding: 18, gap: 10 },
   heroTitle: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 20 },
@@ -673,7 +741,7 @@ const styles = StyleSheet.create({
   heroActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   heroPrimaryBtn: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 10,
     backgroundColor: '#BEF264',
     alignItems: 'center',
@@ -682,7 +750,7 @@ const styles = StyleSheet.create({
   heroPrimaryText: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
   heroSecondaryBtn: {
     paddingHorizontal: 14,
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 10,
     backgroundColor: '#374151',
     alignItems: 'center',
@@ -690,7 +758,7 @@ const styles = StyleSheet.create({
   },
   heroSecondaryText: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   searchInput: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -715,7 +783,7 @@ const styles = StyleSheet.create({
   dietRow: { flexDirection: 'row', gap: 8 },
   dietChip: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -809,7 +877,7 @@ const styles = StyleSheet.create({
   modalTitle: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 17 },
   label: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   input: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -831,7 +899,7 @@ const styles = StyleSheet.create({
   },
   cancelText: { color: '#0F172A', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 },
   addCatBtn: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 16,
     borderRadius: 12,
     backgroundColor: '#111827',

@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+﻿import { useQuery } from '@tanstack/react-query';
 
-import { getDashboard } from '@/services/api/dashboard';
+import { getDashboard } from '@/features/home/services/dashboardApi';
 import { DashboardPayload } from '@/features/home/types';
 
 // ----------------------------------------------------

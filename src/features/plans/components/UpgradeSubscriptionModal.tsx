@@ -1,4 +1,6 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useRef } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import BottomSheet, { BottomSheetView, type BottomSheetMethods } from '@expo/ui/community/bottom-sheet';
 import { DS } from '@/shared/constants/theme';
 
 interface Props {
@@ -32,15 +34,31 @@ export function UpgradeSubscriptionModal({
   onClose,
   onSubscribe,
 }: Props) {
+  const sheetRef = useRef<BottomSheetMethods>(null);
+  const nextAction = useRef<'subscribe' | null>(null);
+
+  const closeAfterMotion = useCallback((action?: 'subscribe') => {
+    nextAction.current = action ?? null;
+    sheetRef.current?.close();
+  }, []);
+
+  const handleSheetClose = useCallback(() => {
+    onClose();
+    if (nextAction.current === 'subscribe') {
+      nextAction.current = null;
+      onSubscribe();
+    }
+  }, [onClose, onSubscribe]);
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
+    <BottomSheet
+      ref={sheetRef}
+      index={visible ? 0 : -1}
+      enableDynamicSizing
+      enablePanDownToClose
+      onClose={handleSheetClose}
+      backgroundStyle={styles.sheetBackground}>
+      <BottomSheetView style={styles.sheet}>
 
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{planName.toUpperCase()} PLAN LIMIT REACHED</Text>
@@ -72,46 +90,31 @@ export function UpgradeSubscriptionModal({
 
           <Pressable
             accessibilityRole="button"
-            onPress={onSubscribe}
+            onPress={() => closeAfterMotion('subscribe')}
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}>
             <Text style={styles.primaryBtnText}>View Subscription Plans →</Text>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
-            onPress={onClose}
+            onPress={() => closeAfterMotion()}
             style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}>
             <Text style={styles.cancelText}>Maybe Later</Text>
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+      </BottomSheetView>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'flex-end',
-  },
   sheet: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 34,
     gap: 12,
   },
-  handle: {
-    width: 42,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#CBD5E1',
-    alignSelf: 'center',
-    marginBottom: 6,
-  },
+  sheetBackground: { backgroundColor: '#FFFFFF' },
   badge: {
     alignSelf: 'center',
     backgroundColor: '#FFF4EB',

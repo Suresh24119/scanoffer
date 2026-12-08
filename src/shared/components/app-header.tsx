@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 10,
     gap: 10,
   },
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   row: {
-    minHeight: 44,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -161,10 +161,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  /* DS §7.2 min 44×44 */
   iconBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: 6,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -174,9 +173,9 @@ const styles = StyleSheet.create({
   },
   iconBtnDark: { backgroundColor: '#1F2937', borderColor: '#475569' },
   profileCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: '#162D4A',
     alignItems: 'center',
     justifyContent: 'center',

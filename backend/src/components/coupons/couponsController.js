@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cleanString } from '../../utils/helpers.js';
 import { getPublicQrUrl } from '../../utils/publicQrUrl.js';
+import { customerClaimExpiryExpired, hashCustomerClaimToken, isValidCustomerClaimToken } from '../loyalty/customerCouponController.js';
 
 function parseCouponExpiry(value) {
   const text = String(value || '').trim();
@@ -70,9 +71,9 @@ export const createCoupon = async (req, res, _next, db) => {
   const discountType = req.body?.discountType ?? req.body?.discount_type ?? 'percentage';
   const discountValue = Number(req.body?.discountValue ?? req.body?.discount_value ?? 10);
   const maxRedemptions = Number(req.body?.maxRedemptions ?? req.body?.redemption_limit ?? req.body?.claim_limit ?? 100);
-  const claimLimit = Math.max(maxRedemptions, Number(req.body?.claim_limit ?? maxRedemptions));
-  const minimumPurchase = Math.max(0, Number(req.body?.minimum_purchase ?? 0));
-  const maximumDiscount = Math.max(0, Number(req.body?.maximum_discount ?? 0));
+  const claimLimit = Number(req.body?.claim_limit ?? maxRedemptions);
+  const minimumPurchase = Number(req.body?.minimum_purchase ?? 0);
+  const maximumDiscount = Number(req.body?.maximum_discount ?? 0);
   const name = cleanString(req.body?.name || code, 140);
   const description = cleanString(req.body?.description || '', 400);
   const terms = cleanString(req.body?.terms || '', 500);
@@ -85,11 +86,20 @@ export const createCoupon = async (req, res, _next, db) => {
     return res.status(400).json({ error: 'Discount type must be percentage or flat.' });
   }
   const normalizedType = discountType === 'fixed' ? 'flat' : discountType;
-  if (!Number.isFinite(discountValue) || discountValue <= 0 || (discountType === 'percentage' && discountValue > 100) || (discountType === 'flat' && discountValue > 10_000_000)) {
-    return res.status(400).json({ error: discountType === 'percentage' ? 'Percentage discount must be from 0.01 to 100.' : 'Flat discount must be a valid positive amount.' });
+  if (!Number.isFinite(discountValue) || discountValue <= 0 || (normalizedType === 'percentage' && discountValue > 100) || (normalizedType === 'flat' && discountValue > 10_000_000)) {
+    return res.status(400).json({ error: normalizedType === 'percentage' ? 'Percentage discount must be from 0.01 to 100.' : 'Flat discount must be a valid positive amount.' });
   }
   if (!Number.isInteger(maxRedemptions) || maxRedemptions < 1 || maxRedemptions > 1_000_000) {
     return res.status(400).json({ error: 'Maximum redemptions must be an integer from 1 to 1,000,000.' });
+  }
+  if (!Number.isInteger(claimLimit) || claimLimit < maxRedemptions || claimLimit > 1_000_000) {
+    return res.status(400).json({ error: 'Claim limit must be an integer greater than or equal to the redemption limit.' });
+  }
+  if (!Number.isFinite(minimumPurchase) || minimumPurchase < 0 || minimumPurchase > 100_000_000) {
+    return res.status(400).json({ error: 'Minimum purchase must be a valid non-negative amount.' });
+  }
+  if (!Number.isFinite(maximumDiscount) || maximumDiscount < 0 || maximumDiscount > 10_000_000) {
+    return res.status(400).json({ error: 'Maximum discount must be a valid non-negative amount.' });
   }
 
   let expiresAt = '';
@@ -127,6 +137,7 @@ export const redeemCoupon = async (req, res, _next, db) => {
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
 
   const code = cleanString(req.body?.code || req.body?.redemption_code || req.body?.coupon_token, 40).toUpperCase();
+  const isClaimToken = req.body?.is_claim_token === true;
   const rawPurchaseAmount = req.body?.purchaseAmount ?? req.body?.purchase_amount ?? req.body?.order_amount;
   const purchaseAmount = Number(rawPurchaseAmount);
   const idempotencyKey = cleanString(req.get('idempotency-key') || req.body?.idempotency_key, 100);
@@ -136,32 +147,87 @@ export const redeemCoupon = async (req, res, _next, db) => {
     return res.status(400).json({ error: 'Enter a valid purchase amount greater than zero.' });
   }
 
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+  let couponClaim = null;
+  if (isClaimToken) {
+    if (!isValidCustomerClaimToken(code)) {
+      await db.exec('ROLLBACK');
+      return res.status(400).json({ success: false, code: 'INVALID_COUPON_CLAIM', error: 'Coupon claim QR is invalid.' });
+    }
+    couponClaim = await db.prepare(`
+      SELECT cc.id AS claimId, cc.claim_status AS claimStatus,
+             cc.expires_at AS claimExpiresAt, c.*
+      FROM coupon_claims cc
+      JOIN coupons c ON c.id = cc.coupon_id AND c.business_id = cc.business_id
+      WHERE cc.claim_token_hash = ? AND cc.business_id = ?
+      ${db.isPostgres ? 'FOR UPDATE' : ''}
+    `).get(hashCustomerClaimToken(code), business.id);
+    if (!couponClaim) {
+      await db.exec('ROLLBACK');
+      return res.status(404).json({ success: false, code: 'COUPON_CLAIM_NOT_FOUND', error: 'This coupon claim is invalid or has been replaced.' });
+    }
+  }
+  const couponCode = couponClaim?.code || code;
+
   if (idempotencyKey) {
     const existing = await db.prepare(`
-      SELECT id AS redemption_id, order_amount, discount_amount, final_amount, redeemed_at
-      FROM coupon_redemptions WHERE business_id = ? AND idempotency_key = ?
+      SELECT r.id AS redemption_id, r.order_amount, r.discount_amount, r.final_amount,
+             r.redeemed_at, c.code
+      FROM coupon_redemptions r JOIN coupons c ON c.id = r.coupon_id
+      WHERE r.business_id = ? AND r.idempotency_key = ?
     `).get(business.id, idempotencyKey);
     if (existing) {
+      if (existing.code !== couponCode || Number(existing.order_amount) !== purchaseAmount) {
+        await db.exec('COMMIT');
+        return res.status(409).json({ success: false, code: 'IDEMPOTENCY_KEY_REUSED', error: 'This idempotency key was already used for a different coupon or purchase amount.' });
+      }
+      await db.exec('COMMIT');
       return res.json({
         success: true,
-        message: `Coupon ${code} already redeemed for this request.`,
-        data: { ...existing, code, status: 'redeemed', idempotent: true },
+        message: `Coupon ${couponCode} already redeemed for this request.`,
+        data: { ...existing, code: couponCode, status: 'redeemed', idempotent: true },
       });
     }
   }
 
-  const coupon = await db.prepare('SELECT * FROM coupons WHERE business_id = ? AND UPPER(code) = ? AND is_active = 1')
+  if (couponClaim && couponClaim.claimStatus !== 'claimed') {
+    await db.exec('ROLLBACK');
+    return res.status(409).json({ success: false, code: couponClaim.claimStatus === 'redeemed' ? 'COUPON_ALREADY_REDEEMED' : 'COUPON_CLAIM_NOT_ACTIVE', error: 'This coupon claim is no longer active.' });
+  }
+  if (couponClaim && customerClaimExpiryExpired(couponClaim.claimExpiresAt)) {
+    await db.prepare("UPDATE coupon_claims SET claim_status = 'expired' WHERE id = ?").run(couponClaim.claimId);
+    await db.exec('COMMIT');
+    return res.status(410).json({ success: false, code: 'COUPON_EXPIRED', error: 'This coupon claim has expired.' });
+  }
+
+  const coupon = couponClaim || await db.prepare(`SELECT * FROM coupons WHERE business_id = ? AND UPPER(code) = ? AND is_active = 1 AND COALESCE(status, 'active') = 'active' ${db.isPostgres ? 'FOR UPDATE' : ''}`)
     .get(business.id, code);
-  if (!coupon) return res.status(404).json({ error: 'Active coupon not found.' });
+  if (!coupon) {
+    await db.exec('COMMIT');
+    return res.status(404).json({ error: 'Active coupon not found.' });
+  }
+  if (!coupon.is_active || (coupon.status && coupon.status !== 'active')) {
+    await db.exec('ROLLBACK');
+    return res.status(409).json({ success: false, code: 'COUPON_INACTIVE', error: 'This coupon is no longer active.' });
+  }
 
   if (coupon.expires_at) {
     const expiryMs = parseCouponExpiry(coupon.expires_at);
     if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) {
+      await db.exec('COMMIT');
       return res.status(410).json({ error: 'This coupon has expired.' });
     }
   }
 
+  const minimumPurchase = Number(coupon.minimum_purchase || 0);
+  if (purchaseAmount < minimumPurchase) {
+    await db.exec('COMMIT');
+    return res.status(409).json({ success: false, code: 'COUPON_MINIMUM_NOT_MET', error: `Minimum purchase ₹${minimumPurchase} is required.` });
+  }
+
   if (coupon.used_count >= coupon.max_redemptions) {
+    await db.exec('COMMIT');
     return res.status(409).json({ error: 'Coupon redemption limit reached.' });
   }
 
@@ -170,16 +236,20 @@ export const redeemCoupon = async (req, res, _next, db) => {
   const redeemed = await db.prepare(`
     UPDATE coupons
     SET used_count = used_count + 1
-    WHERE id = ? AND business_id = ? AND is_active = 1 AND used_count < max_redemptions
+      WHERE id = ? AND business_id = ? AND is_active = 1 AND COALESCE(status, 'active') = 'active' AND used_count < max_redemptions
     RETURNING used_count AS usedCount
   `).get(coupon.id, business.id);
   if (!redeemed) {
+    await db.exec('COMMIT');
     return res.status(409).json({ error: 'Coupon redemption limit reached.' });
   }
 
-  const discountAmount = coupon.discount_type === 'percentage'
-    ? Math.round((purchaseAmount * coupon.discount_value) / 100)
+  let discountAmount = coupon.discount_type === 'percentage'
+    ? Math.round(((purchaseAmount * coupon.discount_value) / 100) * 100) / 100
     : Math.min(purchaseAmount, coupon.discount_value);
+  const maximumDiscount = Number(coupon.maximum_discount || 0);
+  if (maximumDiscount > 0) discountAmount = Math.min(discountAmount, maximumDiscount);
+  discountAmount = Math.min(purchaseAmount, Math.max(0, discountAmount));
   const finalAmount = Math.max(0, purchaseAmount - discountAmount);
   const redemptionId = randomUUID();
   const redeemedAt = new Date().toISOString();
@@ -188,6 +258,17 @@ export const redeemCoupon = async (req, res, _next, db) => {
     INSERT INTO coupon_redemptions (id, coupon_id, business_id, redeemed_by, order_amount, discount_amount, final_amount, idempotency_key, redeemed_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(redemptionId, coupon.id, business.id, req.userId, purchaseAmount, discountAmount, finalAmount, idempotencyKey || redemptionId, redeemedAt);
+  if (couponClaim) {
+    const claimUpdate = await db.prepare(`
+      UPDATE coupon_claims SET claim_status = 'redeemed', redeemed_at = ?
+      WHERE id = ? AND claim_status = 'claimed'
+    `).run(redeemedAt, couponClaim.claimId);
+    if (!claimUpdate.changes) {
+      await db.exec('ROLLBACK');
+      return res.status(409).json({ success: false, code: 'COUPON_ALREADY_REDEEMED', error: 'This coupon claim was already used.' });
+    }
+  }
+  await db.exec('COMMIT');
 
   return res.json({
     success: true,
@@ -206,6 +287,10 @@ export const redeemCoupon = async (req, res, _next, db) => {
       used_count: Number(redeemed.usedCount),
     },
   });
+  } catch (error) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw error;
+  }
 };
 
 export const verifyCoupon = async (req, res, _next, db) => {
@@ -213,17 +298,34 @@ export const verifyCoupon = async (req, res, _next, db) => {
   if (!business) return res.status(404).json({ success: false, error: 'Business profile not found.' });
 
   const token = cleanString(req.body?.coupon_token || req.body?.code || req.body?.redemption_code, 40).toUpperCase();
+  const isClaimToken = req.body?.is_claim_token === true;
   if (!token) {
     return res.status(400).json({ success: false, code: 'INVALID_COUPON_TOKEN', error: 'Coupon token or code is required.' });
   }
 
-  const coupon = await db.prepare('SELECT * FROM coupons WHERE business_id = ? AND UPPER(code) = ?').get(business.id, token);
+  if (isClaimToken && !isValidCustomerClaimToken(token)) {
+    return res.status(400).json({ success: false, code: 'INVALID_COUPON_CLAIM', error: 'Coupon claim QR is invalid.' });
+  }
+  const couponClaim = isClaimToken
+    ? await db.prepare(`
+      SELECT cc.id AS claimId, cc.claim_status AS claimStatus,
+             cc.expires_at AS claimExpiresAt, c.*
+      FROM coupon_claims cc
+      JOIN coupons c ON c.id = cc.coupon_id AND c.business_id = cc.business_id
+      WHERE cc.claim_token_hash = ? AND cc.business_id = ?
+    `).get(hashCustomerClaimToken(token), business.id)
+    : null;
+  const coupon = isClaimToken
+    ? couponClaim
+    : await db.prepare('SELECT * FROM coupons WHERE business_id = ? AND UPPER(code) = ?').get(business.id, token);
   if (!coupon) {
-    return res.status(404).json({ success: false, code: 'COUPON_NOT_FOUND', error: 'No matching coupon found for your business.' });
+    return res.status(404).json({ success: false, code: isClaimToken ? 'COUPON_CLAIM_NOT_FOUND' : 'COUPON_NOT_FOUND', error: isClaimToken ? 'This coupon claim is invalid or has been replaced.' : 'No matching coupon found for your business.' });
   }
 
   let status = 'valid';
-  if (!coupon.is_active) status = 'inactive';
+  if (couponClaim && couponClaim.claimStatus !== 'claimed') status = couponClaim.claimStatus === 'redeemed' ? 'already_redeemed' : couponClaim.claimStatus === 'expired' ? 'expired' : 'inactive';
+  else if (couponClaim && customerClaimExpiryExpired(couponClaim.claimExpiresAt)) status = 'expired';
+  else if (!coupon.is_active || (coupon.status && coupon.status !== 'active')) status = 'inactive';
   else if (coupon.expires_at) {
     const expiryMs = parseCouponExpiry(coupon.expires_at);
     if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) status = 'expired';
@@ -245,6 +347,8 @@ export const verifyCoupon = async (req, res, _next, db) => {
       used_count: Number(coupon.used_count),
       can_redeem: status === 'valid',
       expires_at: coupon.expires_at || null,
+      claim_id: couponClaim?.claimId,
+      claim_token: isClaimToken ? token : undefined,
     },
   });
 };
@@ -287,14 +391,16 @@ export const updateCouponStatus = async (req, res, _next, db) => {
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
   const status = ['active', 'paused', 'draft', 'archived'].includes(req.body?.status) ? req.body.status : 'active';
   const isActive = status === 'active' ? 1 : 0;
-  await db.prepare('UPDATE coupons SET status = ?, is_active = ? WHERE id = ? AND business_id = ?').run(status, isActive, req.params.id, business.id);
+  const result = await db.prepare('UPDATE coupons SET status = ?, is_active = ? WHERE id = ? AND business_id = ?').run(status, isActive, req.params.id, business.id);
+  if (!result.changes) return res.status(404).json({ success: false, error: 'Coupon not found.' });
   return res.json({ success: true, data: { id: req.params.id, status, isActive: Boolean(isActive) } });
 };
 
 export const publishCoupon = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id FROM business_profiles WHERE user_id = ?').get(req.userId);
   if (!business) return res.status(404).json({ error: 'Business profile not found.' });
-  await db.prepare("UPDATE coupons SET status = 'active', is_active = 1 WHERE id = ? AND business_id = ?").run(req.params.id, business.id);
+  const result = await db.prepare("UPDATE coupons SET status = 'active', is_active = 1 WHERE id = ? AND business_id = ?").run(req.params.id, business.id);
+  if (!result.changes) return res.status(404).json({ success: false, error: 'Coupon not found.' });
   return res.json({ success: true, message: 'Coupon published successfully', data: { coupon_id: req.params.id, status: 'active', can_claim: true } });
 };
 
@@ -329,10 +435,27 @@ export const calculateCouponDiscount = async (req, res, _next, db) => {
   const orderAmount = Number(req.body?.order_amount ?? req.body?.orderAmount ?? 0);
   const couponId = cleanString(req.body?.coupon_id || req.body?.couponId, 80);
   const coupon = couponId ? await db.prepare('SELECT * FROM coupons WHERE id = ? AND business_id = ?').get(couponId, business.id) : null;
+  if (!Number.isFinite(orderAmount) || orderAmount <= 0 || orderAmount > 100_000_000) {
+    return res.status(400).json({ success: false, error: 'Enter a valid purchase amount greater than zero.' });
+  }
+  if (couponId && !coupon) return res.status(404).json({ success: false, error: 'Coupon not found.' });
   const discountType = coupon?.discount_type || (req.body?.discount_type === 'fixed' || req.body?.discount_type === 'flat' ? 'flat' : 'percentage');
   const discountValue = Number(coupon?.discount_value ?? req.body?.discount_value ?? 0);
   const minPurchase = Number(coupon?.minimum_purchase ?? req.body?.minimum_purchase ?? 0);
   const maxDiscount = Number(coupon?.maximum_discount ?? req.body?.maximum_discount ?? 0);
+
+  if (![discountValue, minPurchase, maxDiscount].every(Number.isFinite) || discountValue < 0 || minPurchase < 0 || maxDiscount < 0) {
+    return res.status(400).json({ success: false, error: 'Discount values must be valid non-negative amounts.' });
+  }
+  if (coupon && (!coupon.is_active || (coupon.status && coupon.status !== 'active'))) {
+    return res.json({ success: true, data: { order_amount: orderAmount, discount_amount: 0, final_amount: orderAmount, currency: 'INR', eligible: false, reason: 'This coupon is not active.' } });
+  }
+  if (coupon?.expires_at) {
+    const expiryMs = parseCouponExpiry(coupon.expires_at);
+    if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) {
+      return res.json({ success: true, data: { order_amount: orderAmount, discount_amount: 0, final_amount: orderAmount, currency: 'INR', eligible: false, reason: 'This coupon has expired.' } });
+    }
+  }
 
   if (orderAmount < minPurchase) {
     return res.json({

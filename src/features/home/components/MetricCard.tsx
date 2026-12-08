@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
+import { AnimatedCount } from '@/features/home/components/AnimatedCount';
 import { DS, QrColors } from '@/shared/constants/theme';
 
 type Props = {
@@ -8,8 +9,6 @@ type Props = {
   androidSymbol: string;
   value: string | number;
   label: string;
-  badge?: string;
-  badgeTone?: 'mint' | 'plain';
 };
 
 export function MetricCard({
@@ -17,8 +16,6 @@ export function MetricCard({
   androidSymbol,
   value,
   label,
-  badge,
-  badgeTone = 'plain',
 }: Props) {
   return (
     <View style={styles.metricCard}>
@@ -30,16 +27,14 @@ export function MetricCard({
           tintColor={DS.orange}
         />
       </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.metricValue}>{value}</Text>
+      <View style={styles.metricCopy}>
+        {typeof value === 'number' ? (
+          <AnimatedCount value={value} style={styles.metricValue} />
+        ) : (
+          <Text style={styles.metricValue}>{value}</Text>
+        )}
         <Text style={styles.metricLabel}>{label}</Text>
       </View>
-      {badge ? (
-        <View style={[styles.metricBadge, badgeTone === 'mint' && styles.metricBadgeMint]}>
-          <View style={styles.statusDot} />
-          <Text style={styles.metricBadgeText}>{badge}</Text>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -47,7 +42,7 @@ export function MetricCard({
 const styles = StyleSheet.create({
   metricCard: {
     // DS §3.3 Metric/Stat Card
-    minHeight: 64,
+    minHeight: 72,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -56,8 +51,9 @@ const styles = StyleSheet.create({
     borderColor: '#DDE7ED',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 8,
   },
+  metricCopy: { flex: 1, gap: 2, minWidth: 0 },
   metricTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -74,25 +70,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metricBadge: {
-    // DS §5.1 Status Badge: padH 8, padV 4, radius 6
-    minHeight: 22,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EAF7EE',
-  },
-  metricBadgeMint: { backgroundColor: '#FFF4EB' },
-  metricBadgeText: {
-    color: '#10B981',
-    fontFamily: 'PlusJakartaSans_700Bold',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  statusDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#10B981' },
   metricValue: {
     color: '#162D4A',
     fontFamily: 'PlusJakartaSans_700Bold',

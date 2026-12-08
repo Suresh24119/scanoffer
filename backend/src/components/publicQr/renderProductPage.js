@@ -18,19 +18,23 @@ export const controller = async (req, res, _next, db) => {
   const slug = cleanString(req.params.slug, 120);
   const productId = cleanString(req.params.productId, 80);
   if (!slug || !productId) return unavailable(res);
+  const catalogueIdExpression = db.isPostgres
+    ? "(qc.content_json::jsonb ->> 'catalogue_id')"
+    : "json_extract(qc.content_json,'$.catalogue_id')";
 
   const context = await db.prepare(`
     SELECT q.id AS qrId,q.slug,q.status AS qrStatus,q.is_archived AS qrArchived,
+      COALESCE(q.moderation_status,'active') AS qrModerationStatus,
       q.business_id AS businessId,qc.content_json AS contentJson,
       b.business_name AS businessName,c.id AS catalogueId,c.name AS catalogueName,
       c.description AS catalogueDescription,c.selection_mode AS selectionMode,
       c.settings_json AS settingsJson,c.status AS catalogueStatus
     FROM qr_codes q JOIN qr_contents qc ON qc.qr_id=q.id
     JOIN business_profiles b ON b.id=q.business_id
-    LEFT JOIN catalogues c ON c.id=json_extract(qc.content_json,'$.catalogue_id') AND c.business_id=q.business_id
+    LEFT JOIN catalogues c ON c.id=${catalogueIdExpression} AND c.business_id=q.business_id
     WHERE q.slug=? AND qc.content_type='product_list'
   `).get(slug);
-  if (!context || context.qrStatus !== 'active' || context.qrArchived || context.catalogueStatus !== 'published') return unavailable(res);
+  if (!context || context.qrStatus !== 'active' || context.qrArchived || context.qrModerationStatus !== 'active' || context.catalogueStatus !== 'published') return unavailable(res);
 
   const isMember = context.selectionMode === 'all_products'
     ? true

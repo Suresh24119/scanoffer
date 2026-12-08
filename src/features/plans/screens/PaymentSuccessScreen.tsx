@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,7 +18,7 @@ import {
   checkQrEligibility,
   getCurrentSubscription,
   getPaymentDetails,
-} from '@/services/api/subscription';
+} from '@/features/plans/services/subscriptionApi';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { DS } from '@/shared/constants/theme';
@@ -126,9 +126,9 @@ export default function PaymentSuccessScreen() {
                 Congratulations! Your subscription has been activated.
               </Text>
 
-              <Text style={styles.amountText}>₹{amountRupees}</Text>
+              <Text style={styles.amountText}>â‚¹{amountRupees}</Text>
               <View style={styles.verifiedPill}>
-                <Text style={styles.verifiedPillText}>✓ Payment Verified</Text>
+                <Text style={styles.verifiedPillText}>âœ“ Payment Verified</Text>
               </View>
             </Animated.View>
 
@@ -161,7 +161,7 @@ export default function PaymentSuccessScreen() {
                 <View style={[styles.progressFill, { width: `${usagePct}%` }]} />
               </View>
               <Text style={styles.usageCaption}>
-                {qrUsed} QR used • {qrRemaining} QR remaining
+                {qrUsed} QR used â€¢ {qrRemaining} QR remaining
               </Text>
             </Animated.View>
 
@@ -177,7 +177,7 @@ export default function PaymentSuccessScreen() {
               </View>
               <View style={styles.receiptRow}>
                 <Text style={styles.receiptLabel}>Payment Amount</Text>
-                <Text style={styles.receiptValue}>₹{amountRupees}</Text>
+                <Text style={styles.receiptValue}>â‚¹{amountRupees}</Text>
               </View>
               <View style={styles.receiptRow}>
                 <Text style={styles.receiptLabel}>Billing Cycle</Text>
@@ -195,7 +195,7 @@ export default function PaymentSuccessScreen() {
 
             {/* Primary & Secondary Actions */}
             <AppButton
-              label={checkingQr ? 'Checking Permission...' : 'Create QR Code Now →'}
+              label={checkingQr ? 'Checking Permission...' : 'Create QR Code Now â†’'}
               disabled={checkingQr}
               onPress={handleCreateQrNow}
               containerStyle={styles.primaryBtn}
@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#DDE7ED',
     borderRadius: 8,
-    minHeight: 46,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,52 +1,53 @@
 # ScanOffer — Screen, API और Data Map
 
-यह दस्तावेज़ ScanOffer के **35 मुख्य screens** और product-catalogue sub-screens को मौजूदा Expo routes, Express APIs और SQLite data से जोड़ता है। इसमें “मौजूद” का अर्थ है कि route/API code repository में मिला; इससे production deployment या real-device testing प्रमाणित नहीं होती।
+यह दस्तावेज़ ScanOffer के **35 मुख्य screens** और product-catalogue sub-screens को Expo Router routes, Express APIs और database data से जोड़ता है। इसमें “मौजूद” का अर्थ है कि screen/API code repository में मिला; इससे production deployment या real-device testing प्रमाणित नहीं होती।
 
 ## स्रोत और तकनीकी आधार
 
 - दो संलग्न briefs: **QR Details & Management** और **Edit Dynamic QR Content**। इनमें अगली screen **QR Content History & Version Restore** बताई गई है। यह screen अब `/qr-history` पर जोड़ी गई है।
-- साझा ChatGPT लिंक खोलने का प्रयास access error से विफल हुआ। इसलिए इस map में स्थानीय `DESIGN.md`, `SCREENS.md`, Expo routes और backend route/controller code को आधार बनाया गया है।
-- यह repo Expo SDK 58, Expo Router, TypeScript, Express 5 और Node के built-in `node:sqlite` का उपयोग करता है। Brief में PostgreSQL लिखा है, लेकिन इस परियोजना में SQLite ही वास्तविक database है।
+- साझा ChatGPT लिंक खोलने का प्रयास access error से विफल हुआ। इसलिए इस map में स्थानीय `DESIGN.md`, `SCREENS.md`, `src/app/` route files और backend route/controller code को आधार बनाया गया है।
+- यह repo Expo SDK 58, Expo Router, TypeScript, Express 5 और SQLite/PostgreSQL database adapter का उपयोग करता है। SQLite default है; `DATABASE_URL` मिलने पर PostgreSQL चुना जाता है।
+- नीचे के `/...` paths Expo Router paths हैं। उनकी route wrappers `src/app/` में और screen components `src/features/` में हैं।
 - API base `EXPO_PUBLIC_API_URL` है। App API routes `/api` के नीचे हैं। Public QR pages `/q/:slug` पर हैं; इन्हें login की जरूरत नहीं है। Authenticated API calls में bearer token लगता है।
 - Status: **Integrated** = app/API/data flow code मौजूद; **Partial** = route या सीमित flow मौजूद, पर brief के सभी integrations नहीं; **Planned** = अलग screen/API अभी नहीं है।
 
 ## मुख्य screens: frontend और API mapping
 
-| # | Screen | Expo route / file | मौजूदा API और data | स्थिति |
+| # | Screen | Navigation alias / component | मौजूदा API और data | स्थिति |
 |---:|---|---|---|---|
-| 01 | Splash / session restore | `/` · `src/app/index.tsx` | `GET /api/auth/me` session की पुष्टि करता है। | Integrated |
-| 02 | Onboarding | `/onboarding` प्रस्तावित | Completion को local state में रखना है; onboarding route अभी नहीं मिला। | Planned |
-| 03 | Login | `/login` · `src/app/login.tsx` | `POST /api/auth/login` phone और password से login करता है। | Partial: SMS OTP login configured नहीं है। |
-| 04 | OTP verification | `/otp` · `src/app/otp.tsx` | `POST /api/auth/send-otp`, `POST /api/auth/verify-otp` routes मौजूद हैं। | Partial: SMS credential/provider configured नहीं है। |
-| 05 | Signup | `/signup` · `src/app/signup.tsx` | `POST /api/auth/register`; account और business profile transaction में save होते हैं। | Integrated: local prototype में phone ownership verify नहीं होती। |
-| 06 | Business profile/setup | `/business-profile` · `src/app/business-profile.tsx` | `GET /api/business/profile`, `PUT /api/business/profile`; logo upload `/api/upload`। | Partial: logo upload flow/remote storage सीमित है। |
-| 07 | Merchant dashboard | `/home` · `src/app/home.tsx` | `GET /api/dashboard`, `PATCH /api/dashboard/tasks/:id`। | Integrated |
-| 08 | My QR Codes | `/my-qr` · `src/app/my-qr.tsx` | `GET /api/qr`, `POST /api/qr/create`; status update `PATCH /api/qr/:id/status`। | Integrated |
-| 09 | Create Dynamic QR | `/create-qr` · `src/app/create-qr.tsx` | `GET /api/qr/types`, `POST /api/qr/create`, design validation `POST /api/qr/design/validate`। | Integrated |
-| 10 | Offer setup | `/offer-setup` · `src/app/offer-setup.tsx` | QR create/update: `POST /api/qr/create`, `PATCH /api/qr/:id/content`; merchant offers: `/api/offers`। | Integrated |
-| 11 | Website / multiple links setup | `/website-links` · `src/app/website-links.tsx` | QR content `/api/qr/:id/content`; link CRUD `/api/qr/:id/links`। | Integrated |
-| 12 | PDF / image setup | `/pdf-image-setup` · `src/app/pdf-image-setup.tsx` | Upload `/api/upload`; QR file endpoints `/api/qr/:id/files`; publish `/api/qr/:id/content`। | Integrated with local upload backend |
-| 13 | WhatsApp setup | `/whatsapp-setup` · `src/app/whatsapp-setup.tsx` | `GET /api/qr/whatsapp/templates`, `POST /api/qr/whatsapp/validate`; publish via QR content API। | Integrated |
-| 14 | Digital menu | `/digital-menu` · `src/app/digital-menu.tsx` | `/api/menus`, `/api/menus/:id`, category/item endpoints; public QR can render published content। | Integrated |
-| 15 | QR Design Studio | `/qr-studio` · `src/app/qr-studio.tsx` | `GET /api/qr/design-options`; validate `POST /api/qr/design/validate`; save `PATCH /api/qr/:id/design`। | Integrated; premium export follows plan permissions |
-| 16 | QR Generation Success | `/qr-success` · `src/app/qr-success.tsx` | QR detail/export metadata `/api/qr/:id`, `/api/qr/:id/download`, image `GET /q/:slug/image`। | Integrated; print readability still requires device check |
-| 17 | QR Details & Management | `/qr-details` · `src/app/qr-details.tsx` | Detail `GET /api/qr/:id`; rename/status/archive/duplicate; analytics `/api/analytics/qr/:id`; history `/api/qr/:id/history`। | Integrated |
-| 18 | Edit Dynamic QR Content | `/edit-qr` · `src/app/edit-qr.tsx` | Current content `GET /api/qr/:id/content`; publish `PATCH`; drafts `/drafts`; schedules `/schedules`; types `/api/qr/types`। | Integrated: same QR slug; optimistic version; drafts/schedule server worker |
-| 19 | QR Content History & Version Restore | `/qr-history` · `src/app/qr-history.tsx` | Filtered history `GET /api/qr/:id/history`; restore `POST /api/qr/:id/history/:version/restore`। | Integrated in this change |
-| 20 | Offers | `/offers` · `src/app/offers.tsx` | `GET/POST /api/offers`; `GET/PATCH/DELETE /api/offers/:id`; publish/status/duplicate subroutes। | Integrated |
-| 21 | Coupons | No dedicated `src/app/coupons.tsx` route found | `GET/POST /api/coupons`; `POST /api/coupons/redeem`। | Partial: backend route exists; dedicated screen absent |
-| 22 | Loyalty | `/loyalty` · `src/app/loyalty.tsx` | `GET /api/loyalty`; `POST /api/loyalty/programs`; `POST /api/loyalty/stamps/add`। | Partial: loyalty APIs exist; customer rewards screen absent |
-| 23 | Product catalogue management | `/products` and `/products/*` | `/api/products`, `/api/categories`, `/api/inventory`, `/api/catalogues`; import/export and analytics routes। | Integrated: list, detail, edit, variants, categories, inventory, catalogue, import and analytics screens exist |
-| 24 | Customer CRM / enquiries | `/customers` · `src/app/customers.tsx` | Public catalogue form `POST /api/customer/enquiries`; merchant search/pagination `GET /api/customer/enquiries?q=&page=&limit=` (auth required, business-scoped). | Partial: enquiry inbox and reply-by-phone are integrated; customer profiles, groups, notes, follow-ups, and marketing consent are not implemented. |
-| 25 | Analytics dashboard | `/analytics` · `src/app/analytics.tsx` | `GET /api/analytics/overview`, `GET /api/analytics/qr/:id`; product analytics `/api/products/analytics`। | Integrated for scans; conversions/unique people remain estimates or unavailable |
-| 26 | Plans / subscription | `/plans`, `/manage-subscription`, `/checkout` | `/api/subscriptions/plans`, `/current`, `/usage`, `/eligibility`, `/features`, `/checkout`, `/history`, `/cancel`, `/renew`। | Partial: plan/entitlement routes exist; live billing/provider behavior is not claimed |
-| 27 | Customer Explore | `/explore` · `src/app/explore.tsx` | Public `GET /api/customer/offers/nearby`; search and category filters run over returned active offers. | Integrated for the current 30-offer public feed; location permissions are not requested. |
-| 28 | Customer Offer Details | `/offer-details?id=…` · `src/app/offer-details.tsx` | Public `GET /api/customer/offers/:offerId`; returns only active offers from active businesses. | Integrated for public offer details and linked QR pages; coupon claim/loyalty enrollment are not implemented. |
-| 29 | QR / coupon scanner | `/scanner` · `src/app/scanner.tsx` | Camera scan routes to public QR URL; coupon redemption API `POST /api/coupons/redeem`। | Partial: physical device scanning and redemption permissions need device verification |
-| 30 | Customer Rewards | No dedicated route found | Merchant loyalty data `/api/loyalty`; no customer reward-account API found. | Planned |
+| 01 | Splash / session restore | `/` · `src/features/auth/screens/SplashScreen.tsx` | Stored token के साथ `GET /api/dashboard` session की पुष्टि करता है। | Integrated |
+| 02 | Onboarding | `/onboarding` · `src/features/onboarding/screens/OnboardingScreen.tsx` | तीन परिचय slides; completion Android/iOS पर SecureStore और web पर local storage में रहती है। | Integrated: first run पर दिखता है; Skip/Get Started के बाद Login खुलता है। |
+| 03 | Login | `/login` · `src/features/auth/screens/LoginScreen.tsx` | `POST /api/auth/login` email/phone और password से login करता है; email OTP login भी उपलब्ध है। | Partial: email OTP के लिए SMTP configuration चाहिए; phone ownership verify नहीं होती। |
+| 04 | OTP verification | `/otp` · `src/features/auth/screens/OtpScreen.tsx` | `POST /api/auth/send-otp`, `POST /api/auth/verify-otp`; signup/login code email पर भेजा जाता है। | Partial: email OTP delivery के लिए SMTP configured होना चाहिए। |
+| 05 | Signup | `/signup` · `src/features/auth/screens/SignupScreen.tsx` | `POST /api/auth/signup-request`; verified `POST /api/auth/verify-otp` के बाद account और business profile transaction में save होते हैं। | Integrated: email verification लागू है; phone ownership verify नहीं होती। |
+| 06 | Business profile/setup | `/business-profile` · `src/features/profile/screens/BusinessProfileScreen.tsx` | `GET /api/business/profile`, `PUT /api/business/profile`; logo upload `/api/upload`। | Partial: logo upload flow/remote storage सीमित है। |
+| 07 | Merchant dashboard | `/home` · `src/features/home/screens/HomeScreen.tsx` | `GET /api/dashboard`, `PATCH /api/dashboard/tasks/:id`। | Integrated |
+| 08 | My QR Codes | `/my-qr` · `src/features/qr/screens/MyQrScreen.tsx` | `GET /api/qr`, `POST /api/qr/create`; status update `PATCH /api/qr/:id/status`। | Integrated |
+| 09 | Create Dynamic QR | `/create-qr` · `src/features/qr/screens/CreateQrScreen.tsx` | `GET /api/qr/types`, `POST /api/qr/create`, design validation `POST /api/qr/design/validate`। | Integrated |
+| 10 | Offer setup | `/offer-setup` · `src/features/offers/screens/OfferSetupScreen.tsx` | QR create/update: `POST /api/qr/create`, `PATCH /api/qr/:id/content`; merchant offers: `/api/offers`। | Integrated |
+| 11 | Website / multiple links setup | `/website-links` · `src/features/qr/screens/WebsiteLinksSetupScreen.tsx` | QR content `/api/qr/:id/content`; link CRUD `/api/qr/:id/links`। | Integrated |
+| 12 | PDF / image setup | `/pdf-image-setup` · `src/features/qr/screens/PdfImageSetupScreen.tsx` | Upload `/api/upload`; QR file endpoints `/api/qr/:id/files`; publish `/api/qr/:id/content`। | Integrated with local upload backend |
+| 13 | WhatsApp setup | `/whatsapp-setup` · `src/features/qr/screens/WhatsAppSetupScreen.tsx` | `GET /api/qr/whatsapp/templates`, `POST /api/qr/whatsapp/validate`; publish via QR content API। | Integrated |
+| 14 | Digital menu | `/digital-menu` · `src/features/menus/screens/DigitalMenuBuilderScreen.tsx` | `/api/menus`, `/api/menus/:id`, category/item endpoints; public QR can render published content। | Integrated |
+| 15 | QR Design Studio | `/qr-studio` · `src/features/qr/screens/QrCustomizationStudioScreen.tsx` | `GET /api/qr/design-options`; validate `POST /api/qr/design/validate`; save `PATCH /api/qr/:id/design`। | Integrated; premium export follows plan permissions |
+| 16 | QR Generation Success | `/qr-success` · `src/features/qr/screens/QrSuccessScreen.tsx` | QR detail/export metadata `/api/qr/:id`, `/api/qr/:id/download`, image `GET /q/:slug/image`। | Integrated; print readability still requires device check |
+| 17 | QR Details & Management | `/qr-details` · `src/features/qr/screens/QrDetailsScreen.tsx` | Detail `GET /api/qr/:id`; rename/status/archive/duplicate; analytics `/api/analytics/qr/:id`; history `/api/qr/:id/history`। | Integrated |
+| 18 | Edit Dynamic QR Content | `/edit-qr` · `src/features/qr/screens/EditQrScreen.tsx` | Current content `GET /api/qr/:id/content`; publish `PATCH`; drafts `/drafts`; schedules `/schedules`; types `/api/qr/types`। | Integrated: same QR slug; optimistic version; drafts/schedule server worker |
+| 19 | QR Content History & Version Restore | `/qr-history` · `src/features/qr/screens/QrHistoryScreen.tsx` | Filtered history `GET /api/qr/:id/history`; restore `POST /api/qr/:id/history/:version/restore`। | Integrated |
+| 20 | Offers | `/offers` · `src/features/offers/screens/OffersCouponsScreen.tsx` | `GET/POST /api/offers`; `GET/PATCH/DELETE /api/offers/:id`; publish/status/duplicate subroutes। | Integrated |
+| 21 | Coupons | `/coupons` · `src/features/offers/screens/OffersCouponsScreen.tsx` | `GET/POST /api/coupons`; dashboard, status, QR linking, and redeem APIs। | Integrated: dedicated route is linked from the merchant dashboard; data is API-backed. |
+| 22 | Loyalty | `/loyalty` · `src/features/loyalty/screens/LoyaltyScreen.tsx` | `GET /api/loyalty`; `POST /api/loyalty/programs`; `POST /api/loyalty/stamps/add`। | Partial: loyalty APIs exist; customer rewards screen absent |
+| 23 | Product catalogue management | `/products` and `/products/*` · `src/features/products/screens/*Screen.tsx` | `/api/products`, `/api/categories`, `/api/inventory`, `/api/catalogues`; import/export and analytics routes। | Integrated: list, detail, edit, variants, categories, inventory, catalogue, import and analytics screens exist |
+| 24 | Customer CRM / enquiries | `/customers` · `src/features/customer/screens/CustomerEnquiriesScreen.tsx` and `CustomersCrmScreen.tsx` | Public catalogue form `POST /api/customer/enquiries`; merchant search/pagination `GET /api/customer/enquiries?q=&page=&limit=` (auth required, business-scoped). | Partial: enquiry inbox and reply-by-phone are integrated; customer profiles, groups, notes, follow-ups, and marketing consent are not implemented. |
+| 25 | Analytics dashboard | `/analytics` · `src/features/analytics/screens/AnalyticsScreen.tsx` | `GET /api/analytics/overview`, `GET /api/analytics/qr/:id`; product analytics `/api/products/analytics`। | Integrated for scans; conversions/unique people remain estimates or unavailable |
+| 26 | Plans / subscription | `/plans`, `/manage-subscription`, `/checkout` · `src/features/plans/screens/*Screen.tsx` | `/api/subscriptions/plans`, `/current`, `/usage`, `/eligibility`, `/features`, `/checkout`, `/history`, `/cancel`, `/renew`। | Partial: plan/entitlement routes exist; live billing/provider behavior is not claimed |
+| 27 | Customer Explore | `/explore` · `src/features/customer/screens/ExploreScreen.tsx` | Public `GET /api/customer/offers/nearby`; search and category filters run over returned active offers. | Integrated for the current 30-offer public feed; location permissions are not requested. |
+| 28 | Customer Offer Details | `/offer-details?id=…` · `src/features/customer/screens/OfferDetailsScreen.tsx` | Public `GET /api/customer/offers/:offerId`; returns only active offers from active businesses. | Integrated for public offer details and linked QR pages; coupon claim/loyalty enrollment are not implemented. |
+| 29 | QR / coupon scanner | `/scanner` · `src/features/scanner/screens/ScanQrScreen.tsx` | Camera scan routes to public QR URL; coupon redemption API `POST /api/coupons/redeem`। | Partial: physical device scanning and redemption permissions need device verification |
+| 30 | Customer Rewards | `/customer-rewards` · `src/features/customer/screens/CustomerRewardsScreen.tsx` | `GET /api/customer/rewards`; claim coupons and issue coupon/reward tokens under `/api/customer/rewards`; merchant verifies and redeems coupon claims through `/api/coupons/*` and loyalty reward claims through `/api/loyalty/rewards/claim/*`. | Integrated: loyalty card, points history, saved coupons and short-lived reward QR claims are API-backed; points are deducted only when a merchant scans and accepts a reward. Physical-device QR redemption still needs verification. |
 | 31 | Public customer QR landing page | Web path `/q/:slug` (backend renderer) | `GET /q/:slug`, QR image `/q/:slug/image`; product catalogue `/api/public/qr/:publicId/products`; public catalogue enquiry form `POST /api/customer/enquiries` (rate limited); product detail/events routes. | Integrated for published QR/catalogue pages; public page does not require app install. Enquiry submissions are stored and visible in the merchant inbox. |
-| 32 | Profile & settings | `/profile` · `src/app/profile.tsx` | `GET/PATCH /api/auth/profile`; `GET/PUT /api/business/profile`; logout `POST /api/auth/logout`। | Integrated |
-| 33 | Notifications | `/notifications` · `src/app/notifications.tsx` | `GET /api/notifications`, mark-read routes, `POST /api/notifications/register-token`। | Integrated; push delivery depends on device/provider setup |
+| 32 | Profile & settings | `/profile` · `src/features/profile/screens/ProfileScreen.tsx` | `GET/PATCH /api/auth/profile`; `GET/PUT /api/business/profile`; logout `POST /api/auth/logout`। | Integrated |
+| 33 | Notifications | `/notifications` · `src/features/notifications/screens/NotificationsScreen.tsx` | `GET /api/notifications`, mark-read routes, `POST /api/notifications/register-token`। | Integrated; push delivery depends on device/provider setup |
 | 34 | AI marketing | No dedicated route found | No AI marketing API found. | Planned |
 | 35 | Referral | No dedicated route found | No referral API found. | Planned |
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,10 +20,10 @@ import {
   createOffer,
   getOfferById,
   getOfferTemplates,
-  OfferTemplate,
   publishOfferToQr,
   updateOffer,
-} from '@/services/api/merchantModules';
+} from '@/features/offers/services/merchantModulesApi';
+import type { OfferTemplate } from '@/types/merchantModules';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { MediaUploader } from '@/shared/components/media-uploader';
@@ -33,6 +33,21 @@ import { extractErrorMessage } from '@/shared/utils/normalize';
 type DiscountKind = 'percentage' | 'fixed' | 'bogo' | 'custom';
 
 const BANNER_COLORS = ['#111827', '#065F46', '#9F1239', '#1D4ED8', '#7C3AED'];
+const formatDateInput = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const DEFAULT_OFFER_DATES = (() => {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 30);
+  return { start: formatDateInput(start), end: formatDateInput(end) };
+})();
+
+const parseDateInput = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isFinite(date.getTime()) && formatDateInput(date) === value ? date.getTime() : null;
+};
 
 export default function OfferSetupScreen() {
   const insets = useSafeAreaInsets();
@@ -40,7 +55,10 @@ export default function OfferSetupScreen() {
   const editingOfferId = params.offerId || '';
 
   const [loadingInit, setLoadingInit] = useState(Boolean(editingOfferId));
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [createdOfferId, setCreatedOfferId] = useState('');
   const [templates, setTemplates] = useState<OfferTemplate[]>([]);
 
   // Form state
@@ -52,8 +70,8 @@ export default function OfferSetupScreen() {
   const [maximumDiscount, setMaximumDiscount] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [usageLimit, setUsageLimit] = useState('');
-  const [startDate, setStartDate] = useState('2026-12-03');
-  const [endDate, setEndDate] = useState('2026-12-31');
+  const [startDate, setStartDate] = useState(DEFAULT_OFFER_DATES.start);
+  const [endDate, setEndDate] = useState(DEFAULT_OFFER_DATES.end);
   const [isScheduled, setIsScheduled] = useState(false);
   const [bannerUrl, setBannerUrl] = useState('');
   const [bannerColor, setBannerColor] = useState('#111827');
@@ -63,8 +81,9 @@ export default function OfferSetupScreen() {
   const [selectedQrId, setSelectedQrId] = useState(params.qrCodeId || '');
   const [showPreviewModal, setShowPreviewModal] = useState(false);
 
-  const { data: qrData } = useQrList();
+  const { data: qrData, isLoading: loadingQrCodes, isError: qrListFailed, refetch: refetchQrCodes } = useQrList();
   const qrCodes = qrData?.qrCodes || [];
+  const eligibleQrCodes = qrCodes.filter((qr) => qr.isDynamic && qr.status === 'active' && !qr.isArchived);
 
   useEffect(() => {
     getOfferTemplates()
@@ -74,10 +93,14 @@ export default function OfferSetupScreen() {
 
   useEffect(() => {
     if (!editingOfferId) return;
+    let cancelled = false;
+    setLoadingInit(true);
+    setLoadError('');
     getOfferById(editingOfferId)
       .then((res) => {
         const o = res.data;
-        if (!o) return;
+        if (!o) throw new Error('Offer details were not returned by the server.');
+        if (cancelled) return;
         setTitle(o.title || '');
         setDescription(o.description || '');
         const dt = o.discountType === 'flat' ? 'fixed' : (o.discountType as DiscountKind) || 'percentage';
@@ -87,8 +110,8 @@ export default function OfferSetupScreen() {
         setMaximumDiscount(o.maximumDiscount ? String(o.maximumDiscount) : '');
         setCouponCode(o.couponCode || '');
         setUsageLimit(o.usageLimit ? String(o.usageLimit) : '');
-        setStartDate(o.startDate || '2026-12-03');
-        setEndDate(o.endDate || '2026-12-31');
+        setStartDate(o.startDate || DEFAULT_OFFER_DATES.start);
+        setEndDate(o.endDate || DEFAULT_OFFER_DATES.end);
         setIsScheduled(o.status === 'scheduled');
         setBannerUrl(o.bannerUrl || '');
         if (o.theme?.background_color) setBannerColor(o.theme.background_color);
@@ -99,9 +122,16 @@ export default function OfferSetupScreen() {
         }
         if (o.qrCodeId) setSelectedQrId(o.qrCodeId);
       })
-      .catch(() => {})
-      .finally(() => setLoadingInit(false));
-  }, [editingOfferId]);
+      .catch((err) => {
+        if (!cancelled) setLoadError(extractErrorMessage(err, 'Could not load this offer. Please try again.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInit(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editingOfferId, loadAttempt]);
 
   const applyTemplate = (tpl: OfferTemplate) => {
     setTitle(tpl.title);
@@ -118,7 +148,7 @@ export default function OfferSetupScreen() {
     discountType === 'percentage'
       ? `${discountValue || '0'}% OFF`
       : discountType === 'fixed'
-        ? `₹${discountValue || '0'} OFF`
+        ? `â‚¹${discountValue || '0'} OFF`
         : discountType === 'bogo'
           ? 'BUY 1 GET 1'
           : title.trim() || 'SPECIAL OFFER';
@@ -129,15 +159,50 @@ export default function OfferSetupScreen() {
       return;
     }
 
-    if (mode === 'publish' && !selectedQrId && qrCodes.length === 0) {
+    const numericDiscount = Number(discountValue);
+    if ((discountType === 'percentage' || discountType === 'fixed') &&
+      (!discountValue.trim() || !Number.isFinite(numericDiscount) || numericDiscount < 1 ||
+        (discountType === 'percentage' && numericDiscount > 100))) {
       Toast.show({
-        type: 'info',
-        text1: 'No Permanent QR Found',
-        text2: 'Saving as draft. Create a QR code first to publish.',
+        type: 'error',
+        text1: 'Check Discount Value',
+        text2: discountType === 'percentage' ? 'Enter a percentage from 1 to 100.' : 'Enter a positive discount amount.',
       });
+      return;
+    }
+
+    const optionalAmounts = [minimumPurchase, maximumDiscount];
+    if (optionalAmounts.some((value) => value.trim() && (!Number.isFinite(Number(value)) || Number(value) < 0))) {
+      Toast.show({ type: 'error', text1: 'Check Offer Amounts', text2: 'Minimum purchase and maximum discount must be zero or more.' });
+      return;
+    }
+    if (usageLimit.trim() && (!Number.isInteger(Number(usageLimit)) || Number(usageLimit) < 1)) {
+      Toast.show({ type: 'error', text1: 'Check Usage Limit', text2: 'Enter a whole number greater than zero.' });
+      return;
+    }
+
+    const startTime = parseDateInput(startDate.trim());
+    const endTime = parseDateInput(endDate.trim());
+    if (startTime === null || endTime === null || endTime <= startTime) {
+      Toast.show({ type: 'error', text1: 'Check Offer Dates', text2: 'Use valid YYYY-MM-DD dates and make the end date later than the start date.' });
+      return;
+    }
+
+    if (mode === 'publish' && (loadingQrCodes || qrListFailed || !eligibleQrCodes.some((qr) => qr.id === selectedQrId))) {
+      Toast.show({
+        type: loadingQrCodes || qrListFailed ? 'error' : 'info',
+        text1: loadingQrCodes ? 'QR Codes Still Loading' : qrListFailed ? 'Could Not Load QR Codes' : 'Select an Active Dynamic QR',
+        text2: loadingQrCodes
+          ? 'Wait for your QR list to load, then try again.'
+          : qrListFailed
+            ? 'Retry the QR list before publishing this offer.'
+            : 'Choose an active dynamic QR code, or save this offer as a draft.',
+      });
+      return;
     }
 
     setSaving(true);
+    let offerSaved = false;
     try {
       const payload = {
         title: title.trim(),
@@ -155,16 +220,19 @@ export default function OfferSetupScreen() {
         qrCodeId: selectedQrId,
         theme: { background_color: bannerColor, text_color: '#FFFFFF', accent_color: '#BEF264' },
         contact: { show_whatsapp: showWhatsapp, show_call_button: showCall },
-        status: mode === 'draft' ? 'draft' : isScheduled ? 'scheduled' : 'active',
+        // The publish endpoint activates/schedules the offer only after it updates the QR.
+        status: 'draft',
       } as const;
 
-      let offerId = editingOfferId;
-      if (editingOfferId) {
-        await updateOffer(editingOfferId, payload);
+      let offerId = editingOfferId || createdOfferId;
+      if (offerId) {
+        await updateOffer(offerId, payload);
       } else {
         const created = await createOffer(payload);
         offerId = created.data.id;
+        setCreatedOfferId(offerId);
       }
+      offerSaved = true;
 
       if (mode === 'publish' && selectedQrId && offerId) {
         const pub = await publishOfferToQr(offerId, selectedQrId, isScheduled ? 'scheduled' : 'immediate');
@@ -183,6 +251,14 @@ export default function OfferSetupScreen() {
 
       router.back();
     } catch (err: any) {
+      if (mode === 'publish' && offerSaved) {
+        Toast.show({
+          type: 'error',
+          text1: 'Offer Saved as Draft',
+          text2: `QR publishing failed: ${extractErrorMessage(err, 'Please retry publishing.')}`,
+        });
+        return;
+      }
       Toast.show({
         type: 'error',
         text1: 'Could Not Save Offer',
@@ -198,6 +274,19 @@ export default function OfferSetupScreen() {
       <View style={[styles.page, styles.centered]}>
         <ActivityIndicator size="large" color="#111827" />
         <Text style={styles.loadingText}>Loading offer setup...</Text>
+      </View>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <AppHeader title="Edit Offer" showBack />
+        <View style={[styles.card, { margin: 20, alignSelf: 'stretch' }]}>
+          <Text style={styles.cardTitle}>Could Not Load Offer</Text>
+          <Text style={styles.switchHint}>{loadError}</Text>
+          <AppButton label="Retry" onPress={() => setLoadAttempt((attempt) => attempt + 1)} />
+        </View>
       </View>
     );
   }
@@ -286,7 +375,7 @@ export default function OfferSetupScreen() {
             {discountType === 'percentage' || discountType === 'fixed' ? (
               <View style={[styles.inputGroup, { flex: 1 }]}>
                 <Text style={styles.label}>
-                  {discountType === 'percentage' ? 'Discount (%)' : 'Discount (₹)'}
+                  {discountType === 'percentage' ? 'Discount (%)' : 'Discount (â‚¹)'}
                 </Text>
                 <TextInput
                   keyboardType="numeric"
@@ -300,7 +389,7 @@ export default function OfferSetupScreen() {
             ) : null}
 
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.label}>Min. Purchase (₹)</Text>
+              <Text style={styles.label}>Min. Purchase (â‚¹)</Text>
               <TextInput
                 keyboardType="numeric"
                 value={minimumPurchase}
@@ -314,7 +403,7 @@ export default function OfferSetupScreen() {
 
           <View style={styles.twoCol}>
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.label}>Max Discount (₹)</Text>
+              <Text style={styles.label}>Max Discount (â‚¹)</Text>
               <TextInput
                 keyboardType="numeric"
                 value={maximumDiscount}
@@ -347,7 +436,7 @@ export default function OfferSetupScreen() {
               <TextInput
                 value={startDate}
                 onChangeText={setStartDate}
-                placeholder="2026-12-03"
+                placeholder="YYYY-MM-DD"
                 placeholderTextColor="#94A3B8"
                 style={styles.input}
               />
@@ -357,7 +446,7 @@ export default function OfferSetupScreen() {
               <TextInput
                 value={endDate}
                 onChangeText={setEndDate}
-                placeholder="2026-12-31"
+                placeholder="YYYY-MM-DD"
                 placeholderTextColor="#94A3B8"
                 style={styles.input}
               />
@@ -431,14 +520,14 @@ export default function OfferSetupScreen() {
           </View>
         </View>
 
-        {qrCodes.length > 0 ? (
+        {eligibleQrCodes.length > 0 ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Publish on Existing Permanent QR</Text>
             <Text style={styles.switchHint}>
               Update an existing QR code with this offer without reprinting.
             </Text>
             <View style={styles.qrPickList}>
-              {qrCodes.map((qr) => {
+              {eligibleQrCodes.map((qr) => {
                 const active = selectedQrId === qr.id;
                 return (
                   <Pressable
@@ -453,7 +542,21 @@ export default function OfferSetupScreen() {
               })}
             </View>
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Publish on Existing Permanent QR</Text>
+            {loadingQrCodes ? (
+              <ActivityIndicator color="#111827" />
+            ) : qrListFailed ? (
+              <>
+                <Text style={styles.switchHint}>Could not load QR codes. Retry before publishing this offer.</Text>
+                <AppButton label="Retry QR List" variant="secondary" onPress={() => { void refetchQrCodes(); }} />
+              </>
+            ) : (
+              <Text style={styles.switchHint}>No active dynamic QR is available. Create or activate one, or save this offer as a draft.</Text>
+            )}
+          </View>
+        )}
 
         <Pressable onPress={() => setShowPreviewModal(true)} style={styles.previewBtn}>
           <Text style={styles.previewBtnText}>Preview Customer Page</Text>
@@ -469,8 +572,8 @@ export default function OfferSetupScreen() {
           <View style={{ flex: 1 }}>
             <AppButton
               disabled={saving}
-              label={saving ? 'Saving...' : selectedQrId ? 'Publish to QR' : 'Save Offer'}
-              trailing="→"
+              label={saving ? 'Saving...' : 'Publish Offer'}
+              trailing="â†’"
               onPress={() => { void handleSave('publish'); }}
             />
           </View>
@@ -542,7 +645,7 @@ const styles = StyleSheet.create({
   inputGroup: { gap: 6 },
   label: { color: '#374151', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   input: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -555,6 +658,7 @@ const styles = StyleSheet.create({
   textArea: { minHeight: 82, paddingVertical: 10, textAlignVertical: 'top' },
   chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
+    minHeight: 48,
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: 10,
@@ -579,10 +683,11 @@ const styles = StyleSheet.create({
   bannerHeadline: { color: '#BEF264', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 28 },
   bannerDesc: { color: '#CBD5E1', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 12, textAlign: 'center' },
   swatchRow: { flexDirection: 'row', gap: 12 },
-  swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent' },
+  swatch: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: 'transparent' },
   swatchActive: { borderColor: '#10B981', transform: [{ scale: 1.08 }] },
   qrPickList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   qrPickChip: {
+    minHeight: 48,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
@@ -594,7 +699,7 @@ const styles = StyleSheet.create({
   qrPickText: { color: '#334155', fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 12 },
   qrPickTextActive: { color: '#BEF264' },
   previewBtn: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#111827',

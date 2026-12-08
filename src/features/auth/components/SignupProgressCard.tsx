@@ -37,7 +37,7 @@ export function SignupProgressCard({ currentStep, onSelectStep }: Props) {
               ? 'Step 1 of 3: Your login credentials'
               : currentStep === 2
                 ? 'Step 2 of 3: Business branding & location'
-                : 'Step 3 of 3: Confirm all info before OTP'}
+                : 'Step 3 of 3: Review your account and business details'}
           </Text>
         </View>
         <View style={styles.stepBadge}>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -34,8 +34,8 @@ import {
   updateAppPreferences,
   updateMerchantProfile,
   verifySecurityPin,
-} from '@/services/api/profile';
-import { getSubscriptionUsage } from '@/services/api/subscription';
+} from '@/features/profile/services/profileApi';
+import { getSubscriptionUsage } from '@/features/plans/services/subscriptionApi';
 import { clearSessionToken, readSessionToken } from '@/services/auth/session';
 import { checkForOtaUpdate } from '@/services/updates/otaUpdate';
 import { AppButton } from '@/shared/components/app-button';
@@ -43,13 +43,14 @@ import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';
 import { MerchantHeader } from '@/shared/components/merchant-header';
 import { QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
+import { extractErrorMessage } from '@/shared/utils/normalize';
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [hasToken, setHasToken] = useState<boolean | null>(null);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [lang, setLang] = useState<'English' | 'Hindi'>('English');
+  const [languageSaving, setLanguageSaving] = useState(false);
 
   const [activeModal, setActiveModal] = useState<'edit_profile' | 'shops' | 'usage' | 'pin' | 'support' | 'delete' | null>(null);
   const [editName, setEditName] = useState('');
@@ -65,6 +66,11 @@ export default function ProfileScreen() {
     queryFn: getMerchantProfile,
     enabled: hasToken === true,
   });
+
+  useEffect(() => {
+    const savedLanguage = profileQuery.data?.data?.preferences?.language;
+    if (savedLanguage) setLang(savedLanguage === 'hi' ? 'Hindi' : 'English');
+  }, [profileQuery.data]);
 
   const businessesQuery = useQuery({
     queryKey: ['merchant-businesses'],
@@ -169,7 +175,7 @@ export default function ProfileScreen() {
             <ProfileMenuRow
               showDivider
               title="Manage Shops & Branches"
-              subtitle={`${activeShops} active business • Switch or add shop`}
+              subtitle={`${activeShops} active business â€¢ Switch or add shop`}
               iosIcon="building.2.fill"
               androidIcon="storefront"
               iconBg="#E0E7FF"
@@ -209,7 +215,7 @@ export default function ProfileScreen() {
             <ProfileMenuRow
               showDivider
               title="Business Information"
-              subtitle={`${businessName} • ${category} • ${phone}`}
+              subtitle={`${businessName} â€¢ ${category} â€¢ ${phone}`}
               iosIcon="building.2"
               androidIcon="store"
               iconBg="#EFF6FF"
@@ -219,12 +225,26 @@ export default function ProfileScreen() {
           </ProfileMenuSection>
 
           <PreferencesCard
-            notificationsEnabled={notificationsEnabled}
-            onToggleNotifications={setNotificationsEnabled}
             language={lang}
+            languageDisabled={languageSaving}
             onChangeLanguage={(next) => {
+              if (languageSaving || next === lang) return;
+              const previousLanguage = lang;
               setLang(next);
-              void updateAppPreferences({ language: next === 'Hindi' ? 'hi' : 'en' }).catch(() => {});
+              setLanguageSaving(true);
+              void updateAppPreferences({ language: next === 'Hindi' ? 'hi' : 'en' })
+                .then(() => {
+                  void queryClient.invalidateQueries({ queryKey: ['merchant-profile'] });
+                })
+                .catch((err) => {
+                  setLang(previousLanguage);
+                  Toast.show({
+                    type: 'error',
+                    text1: 'Language Not Saved',
+                    text2: extractErrorMessage(err, 'Please check your connection and retry.'),
+                  });
+                })
+                .finally(() => setLanguageSaving(false));
             }}
           />
 
@@ -324,7 +344,7 @@ export default function ProfileScreen() {
             <ProfileMenuRow
               showDivider
               title="Help & Support"
-              subtitle="saraswatibalniketan96@gmail.com • +91 7014148326"
+              subtitle="saraswatibalniketan96@gmail.com â€¢ +91 7014148326"
               iosIcon="questionmark.circle"
               androidIcon="help"
               iconBg="#F1F5F9"
@@ -369,7 +389,7 @@ export default function ProfileScreen() {
             <Text style={styles.logoutText}>Log Out</Text>
           </Pressable>
 
-          <Text style={styles.versionText}>ScanOffer Business • v2.4.0</Text>
+          <Text style={styles.versionText}>ScanOffer Business â€¢ v2.4.0</Text>
         </ScrollView>
       )}
 
@@ -383,10 +403,10 @@ export default function ProfileScreen() {
               <>
                 <Text style={styles.modalTitle}>Edit Profile</Text>
                 <TextInput value={editName} onChangeText={setEditName} placeholder="Full Name" style={styles.input} />
-                <Text style={styles.modalSub}>Email: {email} · Mobile: {phone}</Text>
+                <Text style={styles.modalSub}>Email: {email} Â· Mobile: {phone}</Text>
                 <AppButton
                   disabled={submitting}
-                  label={submitting ? 'Saving…' : 'Save Changes'}
+                  label={submitting ? 'Savingâ€¦' : 'Save Changes'}
                   onPress={async () => {
                     if (!editName.trim()) return;
                     setSubmitting(true);
@@ -424,7 +444,7 @@ export default function ProfileScreen() {
                           style={[styles.branchCard, b.isSelected && styles.branchCardActive]}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.branchTitle}>{b.name}</Text>
-                            <Text style={styles.modalSub}>{b.category} · {b.qrCount} QRs</Text>
+                            <Text style={styles.modalSub}>{b.category} Â· {b.qrCount} QRs</Text>
                           </View>
                           <Text style={styles.branchTag}>{b.isSelected ? 'Selected' : 'Switch'}</Text>
                         </Pressable>
@@ -433,7 +453,7 @@ export default function ProfileScreen() {
                     <TextInput value={newShopName} onChangeText={setNewShopName} placeholder="New Shop / Branch Name" style={styles.input} />
                     <AppButton
                       disabled={submitting}
-                      label={submitting ? 'Adding…' : 'Add New Business'}
+                      label={submitting ? 'Addingâ€¦' : 'Add New Business'}
                       onPress={async () => {
                         if (!newShopName.trim()) return;
                         setSubmitting(true);
@@ -523,10 +543,10 @@ export default function ProfileScreen() {
               <>
                 <Text style={styles.modalTitle}>Help & Support</Text>
                 <TextInput value={supportSubject} onChangeText={setSupportSubject} placeholder="Subject" style={styles.input} />
-                <TextInput value={supportMessage} onChangeText={setSupportMessage} placeholder="Describe your issue…" multiline style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]} />
+                <TextInput value={supportMessage} onChangeText={setSupportMessage} placeholder="Describe your issueâ€¦" multiline style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]} />
                 <AppButton
                   disabled={submitting}
-                  label={submitting ? 'Submitting…' : 'Submit Support Ticket'}
+                  label={submitting ? 'Submittingâ€¦' : 'Submit Support Ticket'}
                   onPress={async () => {
                     if (!supportSubject.trim() || !supportMessage.trim()) return;
                     setSubmitting(true);
@@ -553,7 +573,7 @@ export default function ProfileScreen() {
                 <TextInput value={deleteReason} onChangeText={setDeleteReason} placeholder="Optional reason" style={styles.input} />
                 <AppButton
                   disabled={submitting}
-                  label={submitting ? 'Processing…' : 'Confirm Account Deletion'}
+                  label={submitting ? 'Processingâ€¦' : 'Confirm Account Deletion'}
                   onPress={async () => {
                     setSubmitting(true);
                     try {
@@ -626,6 +646,6 @@ const styles = StyleSheet.create({
   branchCardActive: { borderColor: '#65A30D', backgroundColor: '#F7FEE7' },
   branchTitle: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14 },
   branchTag: { color: '#365314', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
-  cancelLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  cancelLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   cancelText: { color: '#475569', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
 });
