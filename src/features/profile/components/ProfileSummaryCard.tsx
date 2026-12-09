@@ -8,9 +8,9 @@ type Props = {
   email: string;
   category: string;
   planLabel: string;
-  activeQrCount: number;
-  totalScans: number;
-  activeShops: number;
+  activeQrCount: number | null;
+  totalScans: number | null;
+  activeShops: number | null;
 };
 
 export function ProfileSummaryCard({
@@ -45,17 +45,17 @@ export function ProfileSummaryCard({
 
       <View style={styles.statsRow}>
         <View style={styles.statSlot}>
-          <Text style={styles.statNum}>{activeQrCount}</Text>
+          <Text style={styles.statNum}>{activeQrCount === null ? '—' : activeQrCount.toLocaleString()}</Text>
           <Text style={styles.statLabel}>Active QRs</Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.statSlot}>
-          <Text style={styles.statNum}>{totalScans}</Text>
+          <Text style={styles.statNum}>{totalScans === null ? '—' : totalScans.toLocaleString()}</Text>
           <Text style={styles.statLabel}>Total Scans</Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.statSlot}>
-          <Text style={styles.statNum}>{activeShops}</Text>
+          <Text style={styles.statNum}>{activeShops === null ? '—' : activeShops.toLocaleString()}</Text>
           <Text style={styles.statLabel}>Active Shop</Text>
         </View>
       </View>

@@ -43,7 +43,7 @@ const isValidPurchaseAmount = (raw: string) => Number.isFinite(Number(raw)) && N
 
 const formatOfferDiscount = (type: string, value: number) => {
   if (type === 'percentage') return `${value}% off`;
-  if (type === 'flat' || type === 'fixed') return `â‚¹${value} off`;
+  if (type === 'flat' || type === 'fixed') return `₹${value} off`;
   if (type === 'bogo') return 'Buy 1 Get 1';
   return 'Custom offer';
 };
@@ -190,7 +190,7 @@ function OffersCouponsView({ initialTab = 'offers', standalone = false }: Offers
       Toast.show({
         type: 'success',
         text1: res.message,
-        text2: `Discount: â‚¹${res.data.discountAmount} â€¢ Final Bill: â‚¹${res.data.finalAmount}`,
+        text2: `Discount: ₹${res.data.discountAmount} • Final Bill: ₹${res.data.finalAmount}`,
       });
     },
     onError: (e) => Toast.show({ type: 'error', text1: 'Redeem Failed', text2: extractErrorMessage(e, 'Invalid code') }),
@@ -230,14 +230,14 @@ function OffersCouponsView({ initialTab = 'offers', standalone = false }: Offers
                 <Text style={styles.cardTitle}>Create New Offer</Text>
                 <Pressable onPress={() => router.push('/offer-setup')}>
                   <Text style={{ color: '#059669', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 }}>
-                    Full Builder â†’
+                    Full Builder →
                   </Text>
                 </Pressable>
               </View>
               <FormField label="Offer Title *" value={offerTitle} onChangeText={setOfferTitle} placeholder="e.g. Weekend 20% Off" />
               <FormField label="Discount (%)" value={offerDiscount} onChangeText={setOfferDiscount} placeholder="20" inputProps={{ keyboardType: 'numeric' }} />
               {!isValidPercent(offerDiscount) ? <Text style={styles.validationHint}>Enter a discount from 1 to 100.</Text> : null}
-              <FormField label="Terms / Description" value={offerDesc} onChangeText={setOfferDesc} placeholder="Valid on orders above â‚¹500" />
+              <FormField label="Terms / Description" value={offerDesc} onChangeText={setOfferDesc} placeholder="Valid on orders above ₹500" />
               <AppButton
                 label={addOfferMut.isPending ? 'Saving...' : '+ Create Offer'}
                 disabled={!offerTitle.trim() || !isValidPercent(offerDiscount) || addOfferMut.isPending}
@@ -263,7 +263,7 @@ function OffersCouponsView({ initialTab = 'offers', standalone = false }: Offers
                       <Text style={styles.badgeText}>{item.status.toUpperCase()}</Text>
                     </View>
                   </View>
-                  <Text style={styles.listSub}>Discount: {formatOfferDiscount(item.discountType, item.discountValue)} {item.description ? `â€¢ ${item.description}` : ''}</Text>
+                  <Text style={styles.listSub}>Discount: {formatOfferDiscount(item.discountType, item.discountValue)} {item.description ? `• ${item.description}` : ''}</Text>
                   <View style={styles.actionRow}>
                     <Pressable
                       disabled={offerStatusMut.isPending}
@@ -302,7 +302,7 @@ function OffersCouponsView({ initialTab = 'offers', standalone = false }: Offers
               <FormField label="Discount (%)" value={couponDiscount} onChangeText={setCouponDiscount} placeholder="20" inputProps={{ keyboardType: 'numeric' }} />
               {!isValidPercent(couponDiscount) ? <Text style={styles.validationHint}>Enter a discount from 1 to 100.</Text> : null}
               {couponCode.trim() && !isValidCouponCode(couponCode) ? (
-                <Text style={styles.validationHint}>Use 3â€“32 letters, numbers, hyphens, or underscores.</Text>
+                <Text style={styles.validationHint}>Use 3–32 letters, numbers, hyphens, or underscores.</Text>
               ) : null}
               <AppButton
                 label={addCouponMut.isPending ? 'Creating...' : '+ Create Coupon'}
@@ -314,8 +314,8 @@ function OffersCouponsView({ initialTab = 'offers', standalone = false }: Offers
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Redeem & Discount Calculator</Text>
               <FormField label="Customer Coupon Code" value={redeemCode} onChangeText={setRedeemCode} placeholder="WELCOME20" inputProps={{ autoCapitalize: 'characters' }} />
-              <FormField label="Order Amount (â‚¹)" value={billAmount} onChangeText={setBillAmount} placeholder="1499" inputProps={{ keyboardType: 'numeric' }} />
-              {!isValidPurchaseAmount(billAmount) ? <Text style={styles.validationHint}>Enter an order amount greater than â‚¹0.</Text> : null}
+              <FormField label="Order Amount (₹)" value={billAmount} onChangeText={setBillAmount} placeholder="1499" inputProps={{ keyboardType: 'numeric' }} />
+              {!isValidPurchaseAmount(billAmount) ? <Text style={styles.validationHint}>Enter an order amount greater than ₹0.</Text> : null}
               <AppButton
                 label={redeemMut.isPending ? 'Redeeming...' : 'Redeem & Calculate Discount'}
                 disabled={!redeemCode.trim() || !isValidPurchaseAmount(billAmount) || redeemMut.isPending}
@@ -336,7 +336,7 @@ function OffersCouponsView({ initialTab = 'offers', standalone = false }: Offers
                   <View key={c.id} style={styles.listCard}>
                     <View style={styles.listHeader}>
                       <Text style={styles.listTitle}>{c.code}</Text>
-                      <Text style={styles.couponPct}>{c.discountValue}{c.discountType === 'percentage' ? '%' : 'â‚¹'} OFF</Text>
+                      <Text style={styles.couponPct}>{c.discountValue}{c.discountType === 'percentage' ? '%' : '₹'} OFF</Text>
                     </View>
                     <Text style={styles.listSub}>Used: {c.usedCount} / {c.maxRedemptions}</Text>
                     <View style={styles.actionRow}>

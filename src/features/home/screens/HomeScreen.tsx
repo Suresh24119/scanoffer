@@ -1,5 +1,6 @@
 ﻿import { SymbolView } from 'expo-symbols';
-import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -14,12 +15,14 @@ import Animated, { FadeInUp, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AnimatedProgressBar } from '@/features/home/components/AnimatedProgressBar';
+import { HomeWalkthroughOverlay, type HomeWalkthroughStep } from '@/features/home/components/HomeWalkthroughOverlay';
 import { HomeWelcomeBanner } from '@/features/home/components/HomeWelcomeBanner';
 import { MetricCard } from '@/features/home/components/MetricCard';
 import { RecentQrList } from '@/features/home/components/RecentQrList';
 import { WeeklyActivityChart, type WeeklyBarItem } from '@/features/home/components/WeeklyActivityChart';
 import { useDashboard } from '@/features/home/hooks/useDashboard';
 import { toggleDashboardTask } from '@/features/home/services/dashboardApi';
+import { getHomeTutorialStatus, saveHomeTutorialStatus } from '@/features/home/services/homeTutorialApi';
 import { getNotifications, markAllNotificationsRead } from '@/features/notifications/services/notificationsApi';
 import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSubscriptionModal';
 import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
@@ -28,6 +31,7 @@ import { registerForPushNotificationsAsync } from '@/services/notifications/push
 import { AppButton } from '@/shared/components/app-button';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
+import { ScanOfferNotificationIcon } from '@/shared/components/scanoffer-notification-icon';
 import { QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
 import { extractErrorMessage } from '@/shared/utils/normalize';
@@ -35,13 +39,26 @@ import type { NotificationItem } from '@/types/notifications';
 import type { SubscriptionEligibility } from '@/types/subscription';
 
 export default function HomeScreen() {
+  const queryClient = useQueryClient();
   const [selectedDay, setSelectedDay] = useState(6);
   const [hasToken, setHasToken] = useState<boolean | null>(null);
   const [checkingLimit, setCheckingLimit] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [limitData, setLimitData] = useState<SubscriptionEligibility | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState<NotificationItem[]>([]);
   const [showNotifPopup, setShowNotifPopup] = useState(false);
+  const [notificationsChecked, setNotificationsChecked] = useState(false);
+  const [tourVisible, setTourVisible] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourSaving, setTourSaving] = useState(false);
+  const [tourError, setTourError] = useState('');
+  const rootRef = useRef<ComponentRef<typeof View> | null>(null);
+  const createQrTargetRef = useRef<ComponentRef<typeof View> | null>(null);
+  const scanQrTargetRef = useRef<ComponentRef<typeof View> | null>(null);
+  const metricsTargetRef = useRef<ComponentRef<typeof View> | null>(null);
+  const profileTargetRef = useRef<ComponentRef<typeof View> | null>(null);
+  const presentedTourKeyRef = useRef<string | null>(null);
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
@@ -58,7 +75,8 @@ export default function HomeScreen() {
             setUnreadNotifications(list);
             if (list.length > 0) setShowNotifPopup(true);
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => setNotificationsChecked(true));
       }
     });
   }, []);
@@ -71,32 +89,123 @@ export default function HomeScreen() {
     refetch,
   } = useDashboard({ enabled: hasToken === true });
 
+  const tutorialStatusQuery = useQuery({
+    queryKey: ['home-tour-status', dashboardData?.user?.id],
+    queryFn: getHomeTutorialStatus,
+    enabled: Boolean(dashboardData?.user?.id),
+  });
+  const userId = dashboardData?.user?.id;
+  const tourSteps = useMemo<HomeWalkthroughStep[]>(() => [
+    {
+      id: 'create-qr',
+      title: 'Create your first QR',
+      description: 'Build a dynamic QR for your offers, menu, or business links. You can update its content later.',
+      target: createQrTargetRef,
+    },
+    {
+      id: 'scan-qr',
+      title: 'Scan a customer QR',
+      description: 'Open the scanner to check customer codes and rewards in person.',
+      target: scanQrTargetRef,
+    },
+    {
+      id: 'dashboard-metrics',
+      title: 'Track your activity',
+      description: 'See QR scans, active codes, offers, and shops at a glance. Pull down to refresh these numbers.',
+      target: metricsTargetRef,
+    },
+    {
+      id: 'profile',
+      title: 'Manage your account',
+      description: 'Open Profile to update your business, restart this tour, or open All Screen Guides for detailed QR creation and history instructions.',
+      target: profileTargetRef,
+    },
+  ], []);
+
+  useEffect(() => {
+    const status = tutorialStatusQuery.data?.data;
+    if (!userId || !status || !notificationsChecked || showNotifPopup) return;
+
+    const presentationKey = `${userId}:${status.version}:${status.updatedAt || 'first'}`;
+    if (presentedTourKeyRef.current === presentationKey) return;
+    presentedTourKeyRef.current = presentationKey;
+
+    if (!status.completed) {
+      setTourStepIndex(0);
+      setTourError('');
+      setTourVisible(true);
+    }
+  }, [notificationsChecked, showNotifPopup, tutorialStatusQuery.data, userId]);
+
+  const persistTourStatus = async (status: 'completed' | 'skipped') => {
+    if (tourSaving) return;
+    setTourSaving(true);
+    setTourError('');
+    try {
+      const savedStatus = await saveHomeTutorialStatus(status);
+      if (userId) {
+        queryClient.setQueryData(['home-tour-status', userId], savedStatus);
+      }
+      setTourVisible(false);
+    } catch (error) {
+      setTourError(extractErrorMessage(error, 'Could not save tutorial progress. Please retry.'));
+    } finally {
+      setTourSaving(false);
+    }
+  };
+
   const errorMsg = error ? extractErrorMessage(error, 'Could not refresh dashboard. Pull down or tap retry.') : '';
 
   const handleCreateQrPress = async () => {
     if (checkingLimit) return;
+    setActionError('');
     try {
       setCheckingLimit(true);
       const res = await checkQrEligibility();
+      if (!res?.data) {
+        setActionError('Could not check QR availability. Please try again.');
+        return;
+      }
       if (res?.data && !res.data.allowed) {
         setLimitData(res.data);
         setShowUpgradeModal(true);
         return;
       }
       router.push('/create-qr');
-    } catch (error: any) {
-      if (error?.response?.status === 401) return;
-      router.push('/create-qr');
+    } catch (error) {
+      if ((error as any)?.response?.status === 401) return;
+      setActionError(extractErrorMessage(error, 'Could not check QR availability. Please try again.'));
     } finally {
       setCheckingLimit(false);
     }
   };
 
-  if (loading && !dashboardData) {
+  if (hasToken !== true || (loading && !dashboardData)) {
     return (
       <View style={[styles.page, styles.centered]}>
         <ActivityIndicator size="large" color={QrColors.green} />
-        <Text style={styles.loadingText}>Loading dashboard from server...</Text>
+        <Text style={styles.loadingText}>
+          {hasToken === true ? 'Loading dashboard from server...' : 'Checking your session...'}
+        </Text>
+      </View>
+    );
+  }
+
+  if (error && !dashboardData) {
+    return (
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <View style={[styles.dashboardErrorState, { paddingBottom: 96 + insets.bottom }]}>
+          <Text style={styles.dashboardErrorTitle}>Dashboard unavailable</Text>
+          <Text style={styles.dashboardErrorText}>{errorMsg}</Text>
+          <AppButton
+            label={refreshing ? 'Retrying...' : 'Try again'}
+            loading={refreshing}
+            disabled={refreshing}
+            onPress={() => { void refetch(); }}
+            containerStyle={styles.dashboardRetryButton}
+          />
+        </View>
+        <MerchantBottomBar activeTab="home" />
       </View>
     );
   }
@@ -137,7 +246,7 @@ export default function HomeScreen() {
   const currentOffer = dashboardData?.currentOffer;
   const currentOfferDiscount = currentOffer
     ? currentOffer.discountType === 'fixed'
-      ? `â‚¹${currentOffer.discountValue} off`
+      ? `₹${currentOffer.discountValue} off`
       : `${currentOffer.discountValue}% off`
     : '';
   const tasks = dashboardData?.tasks || [];
@@ -146,17 +255,20 @@ export default function HomeScreen() {
   const insights = dashboardData?.insights || [];
 
   const handleToggleTask = async (taskId: string, currentDone: boolean) => {
+    setActionError('');
     try {
       await toggleDashboardTask(taskId, !currentDone);
       void refetch();
-    } catch {
-      // ignore transient error
+    } catch (error) {
+      setActionError(extractErrorMessage(error, 'Could not update the checklist. Please try again.'));
     }
   };
 
   return (
-    <View style={styles.page}>
+    <View ref={rootRef} collapsable={false} style={styles.page}>
       <ScrollView
+        accessibilityElementsHidden={tourVisible}
+        importantForAccessibility={tourVisible ? 'no-hide-descendants' : 'auto'}
         contentInsetAdjustmentBehavior="automatic"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refetch(); }} tintColor={QrColors.green} />}
         contentContainerStyle={[
@@ -176,11 +288,7 @@ export default function HomeScreen() {
               accessibilityLabel="Notifications"
               style={({ pressed }) => [styles.scanHeaderBtn, pressed && styles.pressed]}
               onPress={() => router.push('/notifications')}>
-              <SymbolView
-                name={({ ios: 'bell.fill', android: 'notifications', web: 'notifications' } as any)}
-                size={19}
-                tintColor="#162D4A"
-              />
+              <ScanOfferNotificationIcon size={21} />
               {unreadNotifs > 0 ? (
                 <View style={styles.notifBadge}>
                   <Text style={styles.notifBadgeText}>{unreadNotifs > 9 ? '9+' : unreadNotifs}</Text>
@@ -199,6 +307,8 @@ export default function HomeScreen() {
               />
             </Pressable>
             <Pressable
+              ref={profileTargetRef}
+              collapsable={false}
               accessibilityRole="button"
               accessibilityLabel="Open profile"
               style={({ pressed }) => [styles.profileCircle, pressed && styles.pressed]}
@@ -214,13 +324,42 @@ export default function HomeScreen() {
           planLabel={planLabel}
         />
 
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Browse all ScanOffer screen guides"
+          onPress={() => router.push('/screen-guides')}
+          style={({ pressed }) => [styles.guideShortcut, pressed && styles.pressed]}>
+          <SymbolView
+            name={({ ios: 'book.closed.fill', android: 'menu_book', web: 'menu_book' } as any)}
+            size={18}
+            tintColor="#1D4ED8"
+          />
+          <View style={styles.guideShortcutCopy}>
+            <Text style={styles.guideShortcutTitle}>All Screen Guides</Text>
+            <Text style={styles.guideShortcutSubtitle}>QR creation, management, history & more</Text>
+          </View>
+          <Text style={styles.guideShortcutArrow}>›</Text>
+        </Pressable>
+
         {errorMsg ? (
           <Pressable accessibilityRole="button" accessibilityLabel="Retry loading the dashboard" onPress={() => refetch()} style={({ pressed }) => [styles.errorBanner, pressed && styles.pressed]}>
             <Text style={styles.errorBannerText}>{errorMsg}</Text>
           </Pressable>
         ) : null}
+        {tutorialStatusQuery.isError ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading the home tour status"
+            disabled={tutorialStatusQuery.isFetching}
+            onPress={() => { void tutorialStatusQuery.refetch(); }}
+            style={({ pressed }) => [styles.errorBanner, pressed && styles.pressed]}>
+            <Text style={styles.errorBannerText}>
+              {tutorialStatusQuery.isFetching ? 'Loading your tour status…' : 'Could not load the home tour. Tap to retry.'}
+            </Text>
+          </Pressable>
+        ) : null}
 
-        <View style={styles.metricsGrid}>
+        <View ref={metricsTargetRef} collapsable={false} style={styles.metricsGrid}>
           <Animated.View entering={reduceMotion ? undefined : FadeInUp.delay(40).duration(240)} style={styles.metricSlot}>
             <MetricCard symbol="qrcode" androidSymbol="qr_code_2" value={metrics.totalScans} label="Total QR Scans" />
           </Animated.View>
@@ -236,14 +375,18 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.actionRow}>
-          <AppButton
-            label={checkingLimit ? 'Checking...' : '+ Create QR'}
-            disabled={checkingLimit}
-            loading={checkingLimit}
-            onPress={handleCreateQrPress}
-            containerStyle={styles.halfBtn}
-          />
+          <View ref={createQrTargetRef} collapsable={false} style={styles.halfBtn}>
+            <AppButton
+              label={checkingLimit ? 'Checking...' : '+ Create QR'}
+              disabled={checkingLimit}
+              loading={checkingLimit}
+              onPress={handleCreateQrPress}
+              containerStyle={styles.halfBtn}
+            />
+          </View>
           <Pressable
+            ref={scanQrTargetRef}
+            collapsable={false}
             accessibilityRole="button"
             accessibilityLabel="Scan a QR code"
             onPress={() => router.push('/scanner')}
@@ -257,6 +400,10 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
+        {actionError ? (
+          <Text accessibilityRole="alert" style={styles.actionError}>{actionError}</Text>
+        ) : null}
+
         {qrUsed === 0 ? (
           <View style={styles.subCard}>
             <Text style={styles.subKicker}>GET STARTED</Text>
@@ -265,7 +412,7 @@ export default function HomeScreen() {
               One permanent Dynamic QR. Update offers, menus, or links anytime without reprinting.
             </Text>
             <AppButton
-              label="Create Free QR â†’"
+              label="Create Free QR →"
               onPress={() => { void handleCreateQrPress(); }}
             />
           </View>
@@ -304,7 +451,7 @@ export default function HomeScreen() {
             accessibilityLabel="Create a new offer"
             onPress={() => router.push('/offers')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>ðŸ·ï¸</Text>
+            <Text style={styles.quickEmoji}>🏷️</Text>
             <Text style={styles.quickLabel}>New Offer</Text>
           </Pressable>
           <Pressable
@@ -312,7 +459,7 @@ export default function HomeScreen() {
             accessibilityLabel="Manage products"
             onPress={() => router.push('/products')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>ðŸ›ï¸</Text>
+            <Text style={styles.quickEmoji}>🛍️</Text>
             <Text style={styles.quickLabel}>Products</Text>
           </Pressable>
           <Pressable
@@ -320,7 +467,7 @@ export default function HomeScreen() {
             accessibilityLabel="Manage rewards"
             onPress={() => router.push('/loyalty')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>ðŸŽ</Text>
+            <Text style={styles.quickEmoji}>🎁</Text>
             <Text style={styles.quickLabel}>Rewards</Text>
           </Pressable>
           <Pressable
@@ -328,7 +475,7 @@ export default function HomeScreen() {
             accessibilityLabel="Manage discount coupons"
             onPress={() => router.push('/coupons')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>ðŸŽŸï¸</Text>
+            <Text style={styles.quickEmoji}>🎟️</Text>
             <Text style={styles.quickLabel}>Coupons</Text>
           </Pressable>
           <Pressable
@@ -336,7 +483,7 @@ export default function HomeScreen() {
             accessibilityLabel="View customers"
             onPress={() => router.push('/customers')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>ðŸ‘¥</Text>
+            <Text style={styles.quickEmoji}>👥</Text>
             <Text style={styles.quickLabel}>Customers</Text>
           </Pressable>
           <Pressable
@@ -344,7 +491,7 @@ export default function HomeScreen() {
             accessibilityLabel="View analytics reports"
             onPress={() => router.push('/analytics')}
             style={({ pressed }) => [styles.quickItem, pressed && styles.pressed]}>
-            <Text style={styles.quickEmoji}>ðŸ“Š</Text>
+            <Text style={styles.quickEmoji}>📊</Text>
             <Text style={styles.quickLabel}>Reports</Text>
           </Pressable>
         </View>
@@ -355,7 +502,7 @@ export default function HomeScreen() {
             <Text style={styles.offerHeadline}>
               {currentOffer
                 ? `${currentOffer.title} (${currentOfferDiscount})`
-                : 'No active offer yet â€” create one!'}
+                : 'No active offer yet — create one!'}
             </Text>
           </View>
           <Pressable
@@ -394,7 +541,7 @@ export default function HomeScreen() {
                 onPress={() => void handleToggleTask(task.id, task.isDone)}
                 style={styles.taskRow}>
                 <View style={[styles.taskCheck, task.isDone && styles.taskCheckDone]}>
-                  <Text style={styles.taskCheckText}>{task.isDone ? 'âœ“' : ''}</Text>
+                  <Text style={styles.taskCheckText}>{task.isDone ? '✓' : ''}</Text>
                 </View>
                 <Text style={[styles.taskTitle, task.isDone && styles.taskTitleDone]}>
                   {task.title}
@@ -421,7 +568,7 @@ export default function HomeScreen() {
             <Text style={styles.sectionBoxTitle}>Recent Activity</Text>
             {recentActivity.map((act) => (
               <View key={act.id} style={styles.activityRow}>
-                <Text style={styles.activityTitle}>QR Scan â€¢ {act.title}</Text>
+                <Text style={styles.activityTitle}>QR Scan • {act.title}</Text>
                 <Text style={styles.activityTime}>
                   {new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </Text>
@@ -431,7 +578,7 @@ export default function HomeScreen() {
         ) : null}
       </ScrollView>
 
-      <MerchantBottomBar activeTab="home" />
+      <MerchantBottomBar activeTab="home" accessibilityHidden={tourVisible} />
 
       <UpgradeSubscriptionModal
         visible={showUpgradeModal}
@@ -503,6 +650,22 @@ export default function HomeScreen() {
           </View>
         </View>
       </Modal>
+
+      <HomeWalkthroughOverlay
+        visible={tourVisible}
+        rootRef={rootRef}
+        steps={tourSteps}
+        stepIndex={tourStepIndex}
+        saving={tourSaving}
+        errorMessage={tourError}
+        reduceMotion={reduceMotion}
+        onStepChange={(index) => {
+          setTourError('');
+          setTourStepIndex(index);
+        }}
+        onSkip={() => { void persistTourStatus('skipped'); }}
+        onFinish={() => { void persistTourStatus('completed'); }}
+      />
     </View>
   );
 }
@@ -511,17 +674,27 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#F9FAFB' },
   centered: { alignItems: 'center', justifyContent: 'center', gap: 14 },
   loadingText: { color: '#64748B', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
+  dashboardErrorState: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 24 },
+  dashboardErrorTitle: { color: '#162D4A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 20, textAlign: 'center' },
+  dashboardErrorText: { color: '#64748B', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 14, lineHeight: 21, textAlign: 'center' },
+  dashboardRetryButton: { width: '100%', maxWidth: 320, marginTop: 4 },
+  actionError: { color: '#B91C1C', backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12 },
   content: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20, gap: 8 },
+  guideShortcut: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, borderRadius: 14, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#DBEAFE' },
+  guideShortcutCopy: { flex: 1, gap: 2 },
+  guideShortcutTitle: { color: '#1E3A5F', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 12 },
+  guideShortcutSubtitle: { color: '#52667D', fontFamily: 'PlusJakartaSans_400Regular', fontSize: 10 },
+  guideShortcutArrow: { color: '#1D4ED8', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 22 },
   header: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 },
   headerBrand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // DS Â§6 logo box: radius 8
+  // DS §6 logo box: radius 8
   headerLogo: { width: 36, height: 36, borderRadius: 6, backgroundColor: '#FFF4EB', alignItems: 'center', justifyContent: 'center' },
-  // DS Â§8.1 header title 16-18px 700
+  // DS §8.1 header title 16-18px 700
   headerTitle: { color: '#0F172A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 17, fontWeight: '700' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   profileCircle: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#162D4A', alignItems: 'center', justifyContent: 'center' },
   profileInitial: { color: '#FFFFFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, fontWeight: '700' },
-  // DS Â§1.4 Error soft bg
+  // DS §1.4 Error soft bg
   errorBanner: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FEF2F2', borderRadius: 8, borderWidth: 1, borderColor: '#FCA5A5', padding: 10 },
   errorBannerText: { color: '#DC2626', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12, textAlign: 'center' },
   metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

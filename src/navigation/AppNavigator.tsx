@@ -78,6 +78,7 @@ import InvoiceDetailsScreen from '@/features/plans/screens/InvoiceDetailsScreen'
 
 import BusinessProfileScreen from '@/features/profile/screens/BusinessProfileScreen';
 import NotificationsScreen from '@/features/notifications/screens/NotificationsScreen';
+import ScreenGuidesScreen from '@/features/guides/screens/ScreenGuidesScreen';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -113,12 +114,12 @@ function MainTabs() {
       <Tab.Screen
         name="Home"
         component={HomeScreen}
-        options={{ tabBarLabel: 'Home', tabBarIcon: ({ color }) => <TabGlyph symbol="⌂" color={color} /> }}
+        options={{ tabBarLabel: 'Home', tabBarStyle: { display: 'none' }, tabBarIcon: ({ color }) => <TabGlyph symbol="⌂" color={color} /> }}
       />
       <Tab.Screen
         name="MyQr"
         component={MyQrScreen}
-        options={{ tabBarLabel: 'My QRs', tabBarIcon: ({ color }) => <TabGlyph symbol="▦" color={color} /> }}
+        options={{ tabBarLabel: 'My QRs', tabBarStyle: { display: 'none' }, tabBarIcon: ({ color }) => <TabGlyph symbol="▦" color={color} /> }}
       />
       <Tab.Screen
         name="Scanner"
@@ -128,12 +129,12 @@ function MainTabs() {
       <Tab.Screen
         name="Analytics"
         component={AnalyticsScreen}
-        options={{ tabBarLabel: 'Analytics', tabBarIcon: ({ color }) => <TabGlyph symbol="↗" color={color} /> }}
+        options={{ tabBarLabel: 'Analytics', tabBarStyle: { display: 'none' }, tabBarIcon: ({ color }) => <TabGlyph symbol="↗" color={color} /> }}
       />
       <Tab.Screen
         name="Profile"
         component={ProfileScreen}
-        options={{ tabBarLabel: 'Profile', tabBarIcon: ({ color }) => <TabGlyph symbol="◉" color={color} /> }}
+        options={{ tabBarLabel: 'Profile', tabBarStyle: { display: 'none' }, tabBarIcon: ({ color }) => <TabGlyph symbol="◉" color={color} /> }}
       />
     </Tab.Navigator>
   );
@@ -228,6 +229,7 @@ export default function AppNavigator() {
             {/* Profile & Notifications */}
             <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
             <Stack.Screen name="Notifications" component={NotificationsScreen} />
+            <Stack.Screen name="ScreenGuides" component={ScreenGuidesScreen} />
           </Stack.Navigator>
         </NavigationContainer>
         <Toast />

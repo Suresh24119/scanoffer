@@ -5,6 +5,7 @@ import { PLANS } from '../../config/plans.js';
 import { hashAdminPassword, signAdminToken, verifyAdminPassword } from './adminAuth.js';
 import { sendInvoiceEmail } from '../../service/mail/index.js';
 import { sendExpoPushNotification } from '../../service/pushNotification/index.js';
+import { lockBusinessNamespace } from '../../utils/databaseLocks.js';
 
 async function notifyUserWithPush(db, userId, { title, body, data = {} }) {
   if (!userId) return;
@@ -603,16 +604,34 @@ export const createPlatformProduct = async (req, res, _next, db) => {
   const now = new Date().toISOString();
   const mrpMinor = Math.round(price * 100);
   const sellingMinor = Math.round(salePrice * 100);
+  let duplicateSku = false;
+  await db.exec('BEGIN IMMEDIATE');
+  try {
+    await lockBusinessNamespace(db, businessId, 'catalogue-identifiers');
+    duplicateSku = Boolean(await db.prepare(`
+      SELECT id FROM products WHERE business_id=? AND LOWER(sku)=LOWER(?) AND is_archived=0
+      UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id=v.product_id
+        WHERE p.business_id=? AND p.is_archived=0 AND v.is_active=1 AND LOWER(v.sku)=LOWER(?)
+      LIMIT 1
+    `).get(businessId, sku, businessId, sku));
+    if (duplicateSku) {
+      await db.exec('ROLLBACK');
+      return res.status(409).json({ success: false, code: 'DUPLICATE_SKU', error: 'A product with this SKU already exists.' });
+    }
+    await db.prepare(`
+      INSERT INTO products (
+        id, business_id, name, sku, description, price, sale_price, category,
+        stock, image_url, is_available, mrp_minor, selling_price_minor, currency,
+        status, version, is_archived, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 1, ?, ?, 'INR', 'published', 1, 0, ?, ?)
+    `).run(id, businessId, name, sku, description, price, salePrice, category, stock, mrpMinor, sellingMinor, now, now);
 
-  await db.prepare(`
-    INSERT INTO products (
-      id, business_id, name, sku, description, price, sale_price, category,
-      stock, image_url, is_available, mrp_minor, selling_price_minor, currency,
-      status, version, is_archived, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 1, ?, ?, 'INR', 'published', 1, 0, ?, ?)
-  `).run(id, businessId, name, sku, description, price, salePrice, category, stock, mrpMinor, sellingMinor, now, now);
-
-  await recordAudit(db, req.adminId, 'product.created', 'product', id, name);
+    await recordAudit(db, req.adminId, 'product.created', 'product', id, name);
+    await db.exec('COMMIT');
+  } catch (error) {
+    await db.exec('ROLLBACK').catch(() => {});
+    throw error;
+  }
   return res.status(201).json({ success: true, data: { id, name, sku, price, salePrice } });
 };
 

@@ -3,20 +3,17 @@ import { SymbolView } from 'expo-symbols';
 
 import { QrColors } from '@/shared/constants/theme';
 
-type DeviceItem = {
-  label: string;
-  share: number;
-  iosIcon: string;
-  androidIcon: string;
-};
+type DeviceBreakdown = { android: number; ios: number; other: number };
 
-const DEVICES: DeviceItem[] = [
-  { label: 'Android Devices', share: 64, iosIcon: 'phone', androidIcon: 'phone_android' },
-  { label: 'iOS Devices', share: 34, iosIcon: 'apple.logo', androidIcon: 'phone_iphone' },
-  { label: 'Desktop', share: 2, iosIcon: 'desktopcomputer', androidIcon: 'computer' },
-];
+const DEVICE_TYPES = [
+  { key: 'android', label: 'Android', iosIcon: 'phone', androidIcon: 'phone_android' },
+  { key: 'ios', label: 'iOS', iosIcon: 'apple.logo', androidIcon: 'phone_iphone' },
+  { key: 'other', label: 'Other devices', iosIcon: 'desktopcomputer', androidIcon: 'computer' },
+] as const;
 
-export function DeviceBreakdownCard() {
+export function DeviceBreakdownCard({ breakdown }: { breakdown?: DeviceBreakdown | null }) {
+  const total = (breakdown?.android ?? 0) + (breakdown?.ios ?? 0) + (breakdown?.other ?? 0);
+
   return (
     <View style={styles.breakdownCard}>
       <View style={styles.headerRow}>
@@ -24,24 +21,30 @@ export function DeviceBreakdownCard() {
         <Text style={styles.osShare}>OS Share</Text>
       </View>
 
-      {DEVICES.map((device) => (
-        <View key={device.label} style={styles.deviceGroup}>
-          <View style={styles.deviceRow}>
-            <View style={styles.deviceLabel}>
-              <SymbolView
-                name={({ ios: device.iosIcon, android: device.androidIcon, web: device.androidIcon } as any)}
-                size={16}
-                tintColor="#00714D"
-              />
-              <Text style={styles.deviceName}>{device.label}</Text>
+      {total === 0 ? (
+        <Text style={styles.emptyText}>Device data will appear after your first tracked scans.</Text>
+      ) : DEVICE_TYPES.map((device) => {
+        const count = breakdown?.[device.key] ?? 0;
+        const share = Math.round((count / total) * 100);
+        return (
+          <View key={device.key} style={styles.deviceGroup}>
+            <View style={styles.deviceRow}>
+              <View style={styles.deviceLabel}>
+                <SymbolView
+                  name={({ ios: device.iosIcon, android: device.androidIcon, web: device.androidIcon } as any)}
+                  size={16}
+                  tintColor="#00714D"
+                />
+                <Text style={styles.deviceName}>{device.label}</Text>
+              </View>
+              <Text style={styles.deviceShare}>{count.toLocaleString()} · {share}%</Text>
             </View>
-            <Text style={styles.deviceShare}>{device.share}%</Text>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${share}%` }]} />
+            </View>
           </View>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${device.share}%` }]} />
-          </View>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -69,6 +72,12 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontFamily: 'PlusJakartaSans_500Medium',
     fontSize: 11,
+  },
+  emptyText: {
+    color: '#64748B',
+    fontFamily: 'PlusJakartaSans_400Regular',
+    fontSize: 13,
+    lineHeight: 19,
   },
   deviceGroup: {
     gap: 6,

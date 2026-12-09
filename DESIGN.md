@@ -185,7 +185,7 @@ Use Reanimated for UI-thread transitions, Gesture Handler for gestures and Lotti
 
 ## 8. Implementation guidelines
 
-- React Native + Expo SDK 54, TypeScript, Expo Router.
+- React Native + Expo SDK 58, TypeScript, React Navigation (the current app routing layer).
 - Reanimated, Gesture Handler, react-native-svg, react-native-qrcode-svg, expo-camera, expo-haptics, expo-image.
 - TanStack Query for server data; Zustand for local UI state; secure storage for appropriate authentication secrets.
 - Install SDK-compatible native dependencies with `npx expo install` where supported; test native features in a development build.
@@ -195,38 +195,21 @@ Use Reanimated for UI-thread transitions, Gesture Handler for gestures and Lotti
 - No sensitive customer details in analytics. Collect location only when needed and with appropriate permission.
 - Localization: English, Hindi, Gujarati; use translation keys instead of hardcoded UI strings.
 
-### Suggested project structure
+### Repository-aligned project structure
 
 ```text
-app/
-  (auth)/
-  (merchant)/
-    (tabs)/
-    qr/
-    offers/
-    coupons/
-    loyalty/
-    catalogue/
-    subscriptions/
-  (customer)/
-    (tabs)/
-    offers/
-components/
-  ui/
-  qr/
-  charts/
-  offers/
-  loyalty/
-constants/
-  theme.ts
-features/
-services/
-hooks/
-store/
-i18n/
-assets/
-  fonts/
-  animations/
+App.tsx
+src/
+  navigation/AppNavigator.tsx
+  features/
+  services/
+  shared/
+  types/
+backend/src/
+  routes/
+  components/
+  service/
+super-admin-web/src/
 ```
 
 ## 9. Required states and acceptance criteria

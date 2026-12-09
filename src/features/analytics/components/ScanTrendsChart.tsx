@@ -25,7 +25,7 @@ export function ScanTrendsChart({ bars, activeBar, onSelectBar }: Props) {
       <View style={styles.chartHeader}>
         <View>
           <Text style={styles.chartTitle}>Scan Trends</Text>
-          <Text style={styles.chartSub}>Real-time activity over the period</Text>
+          <Text style={styles.chartSub}>Activity over the selected period</Text>
         </View>
         {currentItem ? (
           <View style={styles.chartTooltip}>

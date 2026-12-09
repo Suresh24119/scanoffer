@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import { useDashboard } from '@/features/home/hooks/useDashboard';
+import { restartHomeTutorial } from '@/features/home/services/homeTutorialApi';
 import { PreferencesCard } from '@/features/profile/components/PreferencesCard';
 import { ProfileMenuRow, ProfileMenuSection } from '@/features/profile/components/ProfileMenuSection';
 import { ProfileSummaryCard } from '@/features/profile/components/ProfileSummaryCard';
@@ -51,6 +52,7 @@ export default function ProfileScreen() {
   const [hasToken, setHasToken] = useState<boolean | null>(null);
   const [lang, setLang] = useState<'English' | 'Hindi'>('English');
   const [languageSaving, setLanguageSaving] = useState(false);
+  const [tourRestarting, setTourRestarting] = useState(false);
 
   const [activeModal, setActiveModal] = useState<'edit_profile' | 'shops' | 'usage' | 'pin' | 'support' | 'delete' | null>(null);
   const [editName, setEditName] = useState('');
@@ -100,7 +102,12 @@ export default function ProfileScreen() {
     });
   }, []);
 
-  const { data, isLoading: loading } = useDashboard({ enabled: hasToken === true });
+  const {
+    data,
+    isLoading: loading,
+    error: dashboardError,
+    refetch: refetchDashboard,
+  } = useDashboard({ enabled: hasToken === true });
 
   const performLogout = async () => {
     await clearSessionToken();
@@ -125,14 +132,34 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const businessName = data?.business?.name || 'ScanOffer Merchant';
-  const category = data?.business?.category || 'Retail Shop';
-  const email = data?.user?.email || 'merchant@scanoffer.app';
-  const phone = data?.user?.phone || '+91 98765 43210';
-  const planLabel = (data?.plan || 'free').replace(/^[a-z]/, (c) => c.toUpperCase());
-  const activeQrCount = data?.metrics?.activeQrCodes ?? 0;
-  const totalScans = data?.metrics?.totalScans ?? 0;
-  const activeShops = data?.metrics?.activeShops ?? 1;
+  const handleRestartHomeTour = async () => {
+    if (tourRestarting) return;
+    setTourRestarting(true);
+    try {
+      await restartHomeTutorial();
+      await queryClient.invalidateQueries({ queryKey: ['home-tour-status'] });
+      router.replace('/home');
+    } catch (error) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not restart the tour',
+        text2: extractErrorMessage(error, 'Please check your connection and retry.'),
+      });
+    } finally {
+      setTourRestarting(false);
+    }
+  };
+
+  const profile = profileQuery.data?.data;
+  const businessName = data?.business?.name || profile?.active_business_name || 'Business name unavailable';
+  const category = data?.business?.category || 'Business type unavailable';
+  const email = data?.user?.email || profile?.email || 'Email unavailable';
+  const phone = data?.user?.phone || profile?.mobile_number || 'Phone unavailable';
+  const planLabel = (data?.plan || 'Plan unavailable').replace(/^[a-z]/, (c) => c.toUpperCase());
+  const activeQrCount = data?.metrics?.activeQrCodes ?? null;
+  const totalScans = data?.metrics?.totalScans ?? null;
+  const activeShops = data?.metrics?.activeShops ?? null;
+  const loadError = dashboardError || profileQuery.error;
 
   return (
     <View style={styles.page}>
@@ -140,7 +167,7 @@ export default function ProfileScreen() {
         <MerchantHeader title="Profile" />
       </View>
 
-      {loading && !data ? (
+      {hasToken !== true || (loading && !data) ? (
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={QrColors.green} />
           <Text style={styles.loadingText}>Loading profile...</Text>
@@ -149,6 +176,20 @@ export default function ProfileScreen() {
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom }]}>
+          {loadError ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading profile data"
+              onPress={() => {
+                void refetchDashboard();
+                void profileQuery.refetch();
+              }}
+              style={styles.loadErrorBanner}>
+              <Text style={styles.loadErrorText}>
+                {extractErrorMessage(loadError, 'Some profile details could not be loaded.')} Tap to retry.
+              </Text>
+            </Pressable>
+          ) : null}
           <ProfileSummaryCard
             businessName={businessName}
             email={email}
@@ -175,7 +216,7 @@ export default function ProfileScreen() {
             <ProfileMenuRow
               showDivider
               title="Manage Shops & Branches"
-              subtitle={`${activeShops} active business â€¢ Switch or add shop`}
+              subtitle={activeShops === null ? 'Switch or add a business branch' : `${activeShops} active business • Switch or add shop`}
               iosIcon="building.2.fill"
               androidIcon="storefront"
               iconBg="#E0E7FF"
@@ -215,7 +256,7 @@ export default function ProfileScreen() {
             <ProfileMenuRow
               showDivider
               title="Business Information"
-              subtitle={`${businessName} â€¢ ${category} â€¢ ${phone}`}
+              subtitle={`${businessName} • ${category} • ${phone}`}
               iosIcon="building.2"
               androidIcon="store"
               iconBg="#EFF6FF"
@@ -318,6 +359,28 @@ export default function ProfileScreen() {
             />
           </ProfileMenuSection>
 
+          <ProfileMenuSection title="GETTING STARTED">
+            <ProfileMenuRow
+              showDivider
+              title="All Screen Guides"
+              subtitle="Step-by-step help for every screen, including QR setup and version history"
+              iosIcon="book.closed.fill"
+              androidIcon="menu_book"
+              iconBg="#F0FDF4"
+              iconColor="#15803D"
+              onPress={() => router.push('/screen-guides')}
+            />
+            <ProfileMenuRow
+              title={tourRestarting ? 'Preparing Home Tour…' : 'Restart Home Tour'}
+              subtitle="Replay the guided tips for QR creation, scanning, dashboard, and profile"
+              iosIcon="sparkles"
+              androidIcon="lightbulb"
+              iconBg="#ECFDF5"
+              iconColor="#047857"
+              onPress={() => { void handleRestartHomeTour(); }}
+            />
+          </ProfileMenuSection>
+
           <ProfileMenuSection title="SECURITY & SUPPORT">
             <ProfileMenuRow
               title="Security PIN (MPIN)"
@@ -344,7 +407,7 @@ export default function ProfileScreen() {
             <ProfileMenuRow
               showDivider
               title="Help & Support"
-              subtitle="saraswatibalniketan96@gmail.com â€¢ +91 7014148326"
+              subtitle="Send a message to ScanOffer support"
               iosIcon="questionmark.circle"
               androidIcon="help"
               iconBg="#F1F5F9"
@@ -389,7 +452,7 @@ export default function ProfileScreen() {
             <Text style={styles.logoutText}>Log Out</Text>
           </Pressable>
 
-          <Text style={styles.versionText}>ScanOffer Business â€¢ v2.4.0</Text>
+          <Text style={styles.versionText}>ScanOffer Business • v2.4.0</Text>
         </ScrollView>
       )}
 
@@ -403,20 +466,23 @@ export default function ProfileScreen() {
               <>
                 <Text style={styles.modalTitle}>Edit Profile</Text>
                 <TextInput value={editName} onChangeText={setEditName} placeholder="Full Name" style={styles.input} />
-                <Text style={styles.modalSub}>Email: {email} Â· Mobile: {phone}</Text>
+                <Text style={styles.modalSub}>Email: {email} · Mobile: {phone}</Text>
                 <AppButton
                   disabled={submitting}
-                  label={submitting ? 'Savingâ€¦' : 'Save Changes'}
+                  label={submitting ? 'Saving…' : 'Save Changes'}
                   onPress={async () => {
-                    if (!editName.trim()) return;
+                    if (!editName.trim()) {
+                      Toast.show({ type: 'error', text1: 'Name required', text2: 'Enter your full name before saving.' });
+                      return;
+                    }
                     setSubmitting(true);
                     try {
                       await updateMerchantProfile({ full_name: editName.trim() });
                       void queryClient.invalidateQueries({ queryKey: ['merchant-profile'] });
                       Toast.show({ type: 'success', text1: 'Profile Updated' });
                       setActiveModal(null);
-                    } catch {
-                      Toast.show({ type: 'error', text1: 'Update Failed' });
+                    } catch (error) {
+                      Toast.show({ type: 'error', text1: 'Update Failed', text2: extractErrorMessage(error, 'Please try again.') });
                     } finally {
                       setSubmitting(false);
                     }
@@ -426,25 +492,41 @@ export default function ProfileScreen() {
             ) : activeModal === 'shops' ? (
               <>
                 <Text style={styles.modalTitle}>Manage Businesses</Text>
-                {businessesQuery.isLoading ? <ActivityIndicator color="#111827" /> : (
+                {businessesQuery.isLoading ? <ActivityIndicator color="#111827" /> : businessesQuery.isError ? (
+                  <View style={{ gap: 8 }}>
+                    <Text style={styles.modalSub}>Business branches could not be loaded. Retry before switching or adding a branch.</Text>
+                    <AppButton label={businessesQuery.isFetching ? 'Retrying…' : 'Retry'} disabled={businessesQuery.isFetching} onPress={() => { void businessesQuery.refetch(); }} />
+                  </View>
+                ) : (
                   <>
                     <Text style={styles.modalSub}>
-                      {businessesQuery.data?.data?.shops_used ?? 1} / {businessesQuery.data?.data?.shop_limit ?? 1} Shops Used
+                      {businessesQuery.data?.data?.shops_used ?? '—'} / {businessesQuery.data?.data?.shop_limit ?? '—'} Shops Used
                     </Text>
                     <ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ gap: 8 }}>
                       {(businessesQuery.data?.data?.businesses || []).map((b) => (
                         <Pressable
                           key={b.id}
                           onPress={async () => {
-                            await switchMerchantBusiness(b.id);
-                            void queryClient.invalidateQueries();
-                            Toast.show({ type: 'success', text1: 'Switched Business', text2: b.name });
-                            setActiveModal(null);
+                            if (submitting) return;
+                            setSubmitting(true);
+                            try {
+                              await switchMerchantBusiness(b.id);
+                              void queryClient.invalidateQueries();
+                              Toast.show({ type: 'success', text1: 'Switched Business', text2: b.name });
+                              setActiveModal(null);
+                            } catch (error) {
+                              Toast.show({ type: 'error', text1: 'Business Not Switched', text2: extractErrorMessage(error, 'Please try again.') });
+                            } finally {
+                              setSubmitting(false);
+                            }
                           }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: b.isSelected, disabled: submitting }}
+                          disabled={submitting}
                           style={[styles.branchCard, b.isSelected && styles.branchCardActive]}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.branchTitle}>{b.name}</Text>
-                            <Text style={styles.modalSub}>{b.category} Â· {b.qrCount} QRs</Text>
+                            <Text style={styles.modalSub}>{b.category} · {b.qrCount} QRs</Text>
                           </View>
                           <Text style={styles.branchTag}>{b.isSelected ? 'Selected' : 'Switch'}</Text>
                         </Pressable>
@@ -453,17 +535,20 @@ export default function ProfileScreen() {
                     <TextInput value={newShopName} onChangeText={setNewShopName} placeholder="New Shop / Branch Name" style={styles.input} />
                     <AppButton
                       disabled={submitting}
-                      label={submitting ? 'Addingâ€¦' : 'Add New Business'}
+                      label={submitting ? 'Adding…' : 'Add New Business'}
                       onPress={async () => {
-                        if (!newShopName.trim()) return;
+                        if (!newShopName.trim()) {
+                          Toast.show({ type: 'error', text1: 'Business name required' });
+                          return;
+                        }
                         setSubmitting(true);
                         try {
                           await createMerchantBusiness({ name: newShopName.trim() });
                           setNewShopName('');
                           void queryClient.invalidateQueries({ queryKey: ['merchant-businesses'] });
                           Toast.show({ type: 'success', text1: 'Business Added' });
-                        } catch (err: any) {
-                          Toast.show({ type: 'error', text1: 'Limit Reached', text2: err?.response?.data?.error || 'Could not add business.' });
+                        } catch (err) {
+                          Toast.show({ type: 'error', text1: 'Business Not Added', text2: extractErrorMessage(err, 'Please try again.') });
                         } finally {
                           setSubmitting(false);
                         }
@@ -475,21 +560,34 @@ export default function ProfileScreen() {
             ) : activeModal === 'usage' ? (
               <>
                 <Text style={styles.modalTitle}>Storage & Usage</Text>
-                {usageQuery.isLoading ? <ActivityIndicator color="#111827" /> : (
+                {usageQuery.isLoading ? <ActivityIndicator color="#111827" /> : usageQuery.isError ? (
                   <View style={{ gap: 8 }}>
-                    <Text style={styles.modalSub}>Plan: {(usageQuery.data?.data?.plan_name || planLabel)}</Text>
-                    <Text style={styles.branchTitle}>QR Codes: {usageQuery.data?.data?.qr_codes_used ?? activeQrCount} / {usageQuery.data?.data?.qr_limit ?? 1}</Text>
-                    <Text style={styles.branchTitle}>Remaining QR Slots: {usageQuery.data?.data?.qr_remaining ?? 0}</Text>
+                    <Text style={styles.modalSub}>Usage details could not be loaded.</Text>
+                    <AppButton label={usageQuery.isFetching ? 'Retrying…' : 'Retry'} disabled={usageQuery.isFetching} onPress={() => { void usageQuery.refetch(); }} />
+                  </View>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    <Text style={styles.modalSub}>Plan: {usageQuery.data?.data?.plan_name || planLabel}</Text>
+                    <Text style={styles.branchTitle}>QR Codes: {usageQuery.data?.data?.qr_codes_used ?? activeQrCount ?? '—'} / {usageQuery.data?.data?.qr_limit ?? '—'}</Text>
+                    <Text style={styles.branchTitle}>Remaining QR Slots: {usageQuery.data?.data?.qr_remaining ?? '—'}</Text>
                     <AppButton label="Upgrade Plan" onPress={() => { setActiveModal(null); router.push('/plans'); }} />
                   </View>
                 )}
               </>
             ) : activeModal === 'pin' ? (
               <>
-                <Text style={styles.modalTitle}>
-                  {pinStatusQuery.data?.data?.pin_exists ? 'Verify or Update Security PIN' : 'Set 4-Digit Security PIN'}
-                </Text>
-                <TextInput
+                {pinStatusQuery.isLoading ? <ActivityIndicator color="#111827" /> : pinStatusQuery.isError ? (
+                  <View style={{ gap: 8 }}>
+                    <Text style={styles.modalTitle}>PIN status unavailable</Text>
+                    <Text style={styles.modalSub}>We could not check whether a PIN already exists. Retry before setting or changing it.</Text>
+                    <AppButton label={pinStatusQuery.isFetching ? 'Retrying…' : 'Retry'} disabled={pinStatusQuery.isFetching} onPress={() => { void pinStatusQuery.refetch(); }} />
+                  </View>
+                ) : (
+                  <>
+                  <Text style={styles.modalTitle}>
+                    {pinStatusQuery.data?.data?.pin_exists ? 'Verify or Update Security PIN' : 'Set 4-Digit Security PIN'}
+                  </Text>
+                  <TextInput
                   value={pinInput}
                   onChangeText={setPinInput}
                   keyboardType="numeric"
@@ -511,8 +609,8 @@ export default function ProfileScreen() {
                           await verifySecurityPin(pinInput);
                           Toast.show({ type: 'success', text1: 'PIN Verified' });
                           setActiveModal(null);
-                        } catch {
-                          Toast.show({ type: 'error', text1: 'Incorrect PIN' });
+                        } catch (error) {
+                          Toast.show({ type: 'error', text1: 'PIN Not Verified', text2: extractErrorMessage(error, 'Check the PIN and try again.') });
                         } finally {
                           setSubmitting(false);
                         }
@@ -520,7 +618,7 @@ export default function ProfileScreen() {
                     />
                   ) : null}
                   <AppButton
-                    disabled={submitting}
+                    disabled={submitting || !pinStatusQuery.data?.data}
                     label={pinStatusQuery.data?.data?.pin_exists ? 'Update PIN' : 'Set PIN'}
                     containerStyle={{ flex: 1 }}
                     onPress={async () => {
@@ -530,25 +628,30 @@ export default function ProfileScreen() {
                         void queryClient.invalidateQueries({ queryKey: ['merchant-profile'] });
                         Toast.show({ type: 'success', text1: 'Security PIN Saved' });
                         setActiveModal(null);
-                      } catch {
-                        Toast.show({ type: 'error', text1: 'Enter a valid 4-digit PIN' });
+                      } catch (error) {
+                        Toast.show({ type: 'error', text1: 'PIN Not Saved', text2: extractErrorMessage(error, 'Enter a valid 4-digit PIN and retry.') });
                       } finally {
                         setSubmitting(false);
                       }
                     }}
                   />
                 </View>
+                  </>
+                )}
               </>
             ) : activeModal === 'support' ? (
               <>
                 <Text style={styles.modalTitle}>Help & Support</Text>
                 <TextInput value={supportSubject} onChangeText={setSupportSubject} placeholder="Subject" style={styles.input} />
-                <TextInput value={supportMessage} onChangeText={setSupportMessage} placeholder="Describe your issueâ€¦" multiline style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]} />
+                <TextInput value={supportMessage} onChangeText={setSupportMessage} placeholder="Describe your issue…" multiline style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]} />
                 <AppButton
                   disabled={submitting}
-                  label={submitting ? 'Submittingâ€¦' : 'Submit Support Ticket'}
+                  label={submitting ? 'Submitting…' : 'Submit Support Ticket'}
                   onPress={async () => {
-                    if (!supportSubject.trim() || !supportMessage.trim()) return;
+                    if (!supportSubject.trim() || !supportMessage.trim()) {
+                      Toast.show({ type: 'error', text1: 'Support message required', text2: 'Add a subject and describe the issue.' });
+                      return;
+                    }
                     setSubmitting(true);
                     try {
                       await createSupportTicket(supportSubject.trim(), supportMessage.trim());
@@ -556,15 +659,15 @@ export default function ProfileScreen() {
                       setSupportMessage('');
                       Toast.show({ type: 'success', text1: 'Ticket Submitted' });
                       setActiveModal(null);
-                    } catch {
-                      Toast.show({ type: 'error', text1: 'Could not submit ticket' });
+                    } catch (error) {
+                      Toast.show({ type: 'error', text1: 'Could not submit ticket', text2: extractErrorMessage(error, 'Please try again.') });
                     } finally {
                       setSubmitting(false);
                     }
                   }}
                 />
-              </>
-            ) : activeModal === 'delete' ? (
+                  </>
+                ) : activeModal === 'delete' ? (
               <>
                 <Text style={[styles.modalTitle, { color: '#DC2626' }]}>Delete Account?</Text>
                 <Text style={styles.modalSub}>
@@ -573,7 +676,7 @@ export default function ProfileScreen() {
                 <TextInput value={deleteReason} onChangeText={setDeleteReason} placeholder="Optional reason" style={styles.input} />
                 <AppButton
                   disabled={submitting}
-                  label={submitting ? 'Processingâ€¦' : 'Confirm Account Deletion'}
+                  label={submitting ? 'Processing…' : 'Confirm Account Deletion'}
                   onPress={async () => {
                     setSubmitting(true);
                     try {
@@ -601,6 +704,8 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: QrColors.page },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   loadingText: { color: QrColors.muted, fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
+  loadErrorBanner: { minHeight: 48, justifyContent: 'center', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
+  loadErrorText: { color: '#B91C1C', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 12, lineHeight: 18, textAlign: 'center' },
   headerContainer: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 20,

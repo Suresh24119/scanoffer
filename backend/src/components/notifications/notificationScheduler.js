@@ -94,6 +94,7 @@ export async function runDailyGreetingJob(db, slotType, dateKey) {
       SELECT u.id, np.push_enabled
       FROM users u
       LEFT JOIN notification_preferences np ON np.user_id = u.id
+      WHERE u.status = 'active'
     `)
     .all();
 
@@ -194,8 +195,9 @@ export async function processPlanExpiryNotifications(db, dateKey) {
   // 1. Expired subscriptions (still marked active/cancelled or recently expired)
   const expiredSubs = await db
     .prepare(`
-      SELECT s.id, s.user_id, s.plan_id, s.status, s.expires_at, np.push_enabled
+      SELECT s.id, s.user_id, s.plan_id, s.status, s.expires_at, np.push_enabled, u.status AS userStatus
       FROM subscriptions s
+      JOIN users u ON u.id = s.user_id
       LEFT JOIN notification_preferences np ON np.user_id = s.user_id
       WHERE s.expires_at IS NOT NULL
         AND s.expires_at <= ?
@@ -224,6 +226,8 @@ export async function processPlanExpiryNotifications(db, dateKey) {
           .run(sub.user_id);
       }
     }
+
+    if (sub.userStatus !== 'active') continue;
 
     const jobKey = `plan_ended:${sub.id}`;
     if (sentPlanKeys.has(`${sub.user_id}:${jobKey}`)) continue;
@@ -254,6 +258,7 @@ export async function processPlanExpiryNotifications(db, dateKey) {
     .prepare(`
       SELECT s.id, s.user_id, s.plan_id, s.expires_at, np.push_enabled
       FROM subscriptions s
+      JOIN users u ON u.id = s.user_id AND u.status = 'active'
       LEFT JOIN notification_preferences np ON np.user_id = s.user_id
       WHERE s.expires_at IS NOT NULL
         AND s.expires_at > ?
@@ -315,7 +320,7 @@ export async function processScheduledNotifications(db, now = new Date()) {
   // Check plan ending / plan ended at most once every 15 minutes
   const nowMs = now.getTime();
   if (nowMs - lastPlanCheckAt >= PLAN_CHECK_INTERVAL_MS) {
-    lastPlanCheckAt = nowMs;
     await processPlanExpiryNotifications(db, dateKey);
+    lastPlanCheckAt = nowMs;
   }
 }

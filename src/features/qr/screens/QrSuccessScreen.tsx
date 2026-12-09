@@ -26,6 +26,7 @@ import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { ENV } from '@/shared/constants/env';
 import { router, useLocalSearchParams } from '@/shared/utils/navigation';
+import { extractErrorMessage } from '@/shared/utils/normalize';
 
 export default function QrSuccessScreen() {
   const insets = useSafeAreaInsets();
@@ -37,6 +38,8 @@ export default function QrSuccessScreen() {
   const [copied, setCopied] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [checkingEligibility, setCheckingEligibility] = useState(false);
+  const [createAnotherError, setCreateAnotherError] = useState('');
   const [limitData, setLimitData] = useState<SubscriptionEligibility | null>(null);
 
   const { data, isLoading, refetch } = useQrDetail(qrId);
@@ -121,18 +124,27 @@ export default function QrSuccessScreen() {
   };
 
   const handleCreateAnother = async () => {
+    if (checkingEligibility) return;
+    setCheckingEligibility(true);
+    setCreateAnotherError('');
     try {
       const res = await checkQrEligibility();
       const eligibility = res.data;
+      if (!eligibility) {
+        setCreateAnotherError('Could not check QR availability. Please try again.');
+        return;
+      }
       if (!eligibility.allowed) {
         setLimitData(eligibility);
         setShowUpgradeModal(true);
         return;
       }
       router.replace('/create-qr');
-    } catch (error: any) {
-      if (error?.response?.status === 401) return;
-      router.replace('/create-qr');
+    } catch (error) {
+      if ((error as any)?.response?.status === 401) return;
+      setCreateAnotherError(extractErrorMessage(error, 'Could not check QR availability. Please try again.'));
+    } finally {
+      setCheckingEligibility(false);
     }
   };
 
@@ -169,7 +181,7 @@ export default function QrSuccessScreen() {
           entering={reduceMotion ? undefined : ZoomIn.duration(280)}
           style={styles.heroCard}>
           <View style={styles.checkCircle}>
-            <Text style={styles.checkMark}>âœ“</Text>
+            <Text style={styles.checkMark}>✓</Text>
           </View>
           <Text style={styles.heroTitle}>QR Created Successfully!</Text>
           <Text style={styles.heroSub}>Your permanent Dynamic QR Code is ready to use.</Text>
@@ -204,7 +216,7 @@ export default function QrSuccessScreen() {
 
           <Text style={styles.qrTitle}>{qr.title}</Text>
           <Text style={styles.qrSubMeta}>
-            {qr.isDynamic ? 'Dynamic QR' : 'Static QR'} Â· {qr.contentType} Â· ID: {qr.slug}
+            {qr.isDynamic ? 'Dynamic QR' : 'Static QR'} · {qr.contentType} · ID: {qr.slug}
           </Text>
 
           <Pressable onPress={() => { void handleCopy(); }} style={styles.linkBox}>
@@ -212,7 +224,7 @@ export default function QrSuccessScreen() {
               <Text style={styles.linkLabel}>Permanent QR Link</Text>
               <Text numberOfLines={1} style={styles.linkUrl}>{permanentUrl}</Text>
             </View>
-            <Text style={styles.copyBtnText}>{copied ? 'Copied âœ“' : 'Copy'}</Text>
+            <Text style={styles.copyBtnText}>{copied ? 'Copied ✓' : 'Copy'}</Text>
           </Pressable>
           <Text style={styles.linkHint}>This URL remains unchanged when content is updated.</Text>
 
@@ -270,18 +282,24 @@ export default function QrSuccessScreen() {
 
         <AppButton
           label="View QR Details"
-          trailing="â†’"
+          trailing="→"
           onPress={() => router.replace({ pathname: '/qr-details', params: { id: qr.id, title: qr.title } })}
         />
 
         <View style={styles.bottomRow}>
-          <Pressable onPress={() => { void handleCreateAnother(); }} style={styles.secondaryBtn}>
-            <Text style={styles.secondaryText}>+ Create Another QR</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: checkingEligibility, busy: checkingEligibility }}
+            disabled={checkingEligibility}
+            onPress={() => { void handleCreateAnother(); }}
+            style={styles.secondaryBtn}>
+            <Text style={styles.secondaryText}>{checkingEligibility ? 'Checking…' : '+ Create Another QR'}</Text>
           </Pressable>
           <Pressable onPress={() => router.replace('/home')} style={styles.secondaryBtn}>
             <Text style={styles.secondaryText}>Back to Dashboard</Text>
           </Pressable>
         </View>
+        {createAnotherError ? <Text accessibilityRole="alert" style={styles.errorText}>{createAnotherError}</Text> : null}
       </ScrollView>
 
       <PrintDecalModal

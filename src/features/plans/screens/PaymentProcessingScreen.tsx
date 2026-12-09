@@ -257,15 +257,15 @@ export default function PaymentProcessingScreen() {
             {verifyState === 'processing'
               ? 'Please keep this screen open while your payment is being verified.'
               : verifyState === 'verified'
-                ? `${planName} plan unlocked â€¢ ${verifiedData?.qr_limit ?? ''} Dynamic QR Codes available.`
+                ? `${planName} plan unlocked • ${verifiedData?.qr_limit ?? ''} Dynamic QR Codes available.`
                 : verifyState === 'pending'
                   ? 'Waiting for payment provider confirmation. You can recheck status anytime.'
                   : errorMsg || 'Payment could not be verified. Your existing plan is preserved.'}
           </Text>
 
           <View style={styles.amountPill}>
-            <Text style={styles.amountValue}>â‚¹{price}.00</Text>
-            <Text style={styles.amountMeta}>{planName} Plan Â· {cadence}</Text>
+            <Text style={styles.amountValue}>₹{price}.00</Text>
+            <Text style={styles.amountMeta}>{planName} Plan · {cadence}</Text>
           </View>
         </Animated.View>
 
@@ -287,7 +287,7 @@ export default function PaymentProcessingScreen() {
                       isCompleted && styles.stepDotDone,
                       isChecking && styles.stepDotChecking,
                     ]}>
-                    <Text style={styles.stepDotText}>{isCompleted ? 'âœ“' : stepNum}</Text>
+                    <Text style={styles.stepDotText}>{isCompleted ? '✓' : stepNum}</Text>
                   </View>
                   <Text style={[styles.stepLabel, isCompleted && styles.stepLabelDone]}>
                     {label}
@@ -311,7 +311,7 @@ export default function PaymentProcessingScreen() {
           <View style={styles.actionsBox}>
             {verifiedData?.can_create_qr !== false ? (
               <AppButton
-                label="Create New QR Code â†’"
+                label="Create New QR Code →"
                 onPress={() => router.replace('/create-qr')}
               />
             ) : null}

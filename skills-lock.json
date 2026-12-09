@@ -1,0 +1,90 @@
+{
+  "skills": {
+    "accessible-animation": {
+      "commit": "ed3a045192679b24d32090ee7a983871311ababd",
+      "computedHash": "396a43fbb461daa4cb93a2795910459ae96c82937f965906b2b84f2703aef76c",
+      "skillPath": "skills/accessible-animation/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "android-reverse-engineering": {
+      "commit": "0c7cf89830993df7dfc178498f69952262808bea",
+      "computedHash": "cf0eb07e5303278776ddcd57b2cd7225dadb158e648c1121e58745a97c986fac",
+      "skillPath": "plugins/android-reverse-engineering/skills/android-reverse-engineering/SKILL.md",
+      "source": "SimoneAvogadro/android-reverse-engineering-skill",
+      "sourceType": "github"
+    },
+    "apple-web-app": {
+      "commit": "4d380faea13dc4cf1b36e10da15903d538fd06a5",
+      "computedHash": "9313dad961f63422d336f6ca13424ef82fe4a778236ff6d50b082fb5923f683f",
+      "skillPath": "skills/apple-web-app/SKILL.md",
+      "source": "joe-bell/skills",
+      "sourceType": "github"
+    },
+    "backend-dev-guidelines": {
+      "commit": "4de0019109da789611755d172270012cb3eabc4d",
+      "computedHash": "9aade0ef812ae180233c14ffa583f7a401aeeb4eaafac0d42f03ec8e8d23ad3c",
+      "skillPath": "skills/backend-dev-guidelines/SKILL.md",
+      "source": "agent-skills-hub/agent-skills-hub",
+      "sourceType": "github"
+    },
+    "better-accessibility": {
+      "commit": "102958398bc713f27ac352d84c0d3efce0544e95",
+      "computedHash": "1da0d428695e5bc317101ee09624fea07d56a72db6ca9eee9fe166b57de6c52d",
+      "skillPath": "skills/better-accessibility/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "figma-swiftui": {
+      "commit": "32148902b8b40873145127839ed5bd8df8d48e4f",
+      "computedHash": "5afae2f59f6c813cbf24585c4c9206d4bf2b892fa4f16f47107ff2b928e3646a",
+      "skillPath": "skills/figma-swiftui/SKILL.md",
+      "source": "figma/mcp-server-guide",
+      "sourceType": "github"
+    },
+    "improve-ui": {
+      "commit": "aa3806d9817883d1c9d7a0a31d14d22d2da06571",
+      "computedHash": "7f913010ca7e6b5c224d928d4f2500438d7daacebb25f00e2f4df3bed513d51d",
+      "skillPath": "skills/improve-ui/SKILL.md",
+      "source": "ibelick/skills",
+      "sourceType": "github"
+    },
+    "interaction-design": {
+      "commit": "e66c24f24d475dff3d34cc3042038b4003ced44e",
+      "computedHash": "584caf0ce8817a4b93ec9d253d3d36e67d2ea3d137764653652caba89002c47d",
+      "skillPath": "plugins/ui-design/skills/interaction-design/SKILL.md",
+      "source": "wshobson/agents",
+      "sourceType": "github"
+    },
+    "mobile-app-ui-design": {
+      "commit": "0ad61f025fc647417d4b8fb0ca786cb493c5156a",
+      "computedHash": "a7f5257845f24d24195d41dd2be378dc30843e5a50536ad0e96ebd2c65021341",
+      "skillPath": "SKILL.md",
+      "source": "ceorkm/mobile-app-ui-design",
+      "sourceType": "github"
+    },
+    "mobile-app-ui-design-zeoel": {
+      "commit": "cd671c85f04a2fdc067dd583feea0d6e71431789",
+      "computedHash": "f1d3541ae78f15bbb66a406bd3f04cf37bd769924b77512e692901dfafdf064c",
+      "skillName": "mobile-app-ui-design",
+      "skillPath": ".agents/skills/zeoel/skills/mobile-app-ui-design/SKILL.md",
+      "source": "goharabbas321/zeoel-framework",
+      "sourceType": "github"
+    },
+    "react-native-best-practices": {
+      "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4",
+      "computedHash": "03a527a04426ca72763396170997a51d6d07600100a549f09915a6b4e8dc10c1",
+      "skillPath": "skills/react-native-best-practices/SKILL.md",
+      "source": "callstackincubator/agent-skills",
+      "sourceType": "github"
+    },
+    "swiftui-ui-patterns": {
+      "commit": "05ba982bfeb0d77d3c97d4542b0ee15034d05f84",
+      "computedHash": "e23fe9ebf7353b70408a9582c90b7bb2eb8ccdf1ed53e704aff00af45add9986",
+      "skillPath": "swiftui-ui-patterns/SKILL.md",
+      "source": "Dimillian/Skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

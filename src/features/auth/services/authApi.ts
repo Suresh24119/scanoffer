@@ -42,17 +42,6 @@ export const verifyOtp = (payload: VerifyOtpPayload): Promise<AuthPayload> => {
 };
 
 /**
- * Register account directly
- */
-export const registerAccount = (payload: SignupRequestPayload): Promise<AuthPayload> => {
-  return axios<AuthPayload>({
-    method: 'POST',
-    url: '/auth/register',
-    data: payload,
-  });
-};
-
-/**
  * Sign in with email/phone and password
  */
 export const loginWithCredentials = (payload: LoginCredentialsPayload): Promise<AuthPayload> => {

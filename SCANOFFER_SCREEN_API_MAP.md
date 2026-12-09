@@ -1,13 +1,13 @@
 # ScanOffer — Screen, API और Data Map
 
-यह दस्तावेज़ ScanOffer के **35 मुख्य screens** और product-catalogue sub-screens को Expo Router routes, Express APIs और database data से जोड़ता है। इसमें “मौजूद” का अर्थ है कि screen/API code repository में मिला; इससे production deployment या real-device testing प्रमाणित नहीं होती।
+यह दस्तावेज़ ScanOffer के **36 मुख्य screens** और product-catalogue sub-screens को app routes, Express APIs और database data से जोड़ता है। इसमें “मौजूद” का अर्थ है कि screen/API code repository में मिला; इससे production deployment या real-device testing प्रमाणित नहीं होती।
 
 ## स्रोत और तकनीकी आधार
 
 - दो संलग्न briefs: **QR Details & Management** और **Edit Dynamic QR Content**। इनमें अगली screen **QR Content History & Version Restore** बताई गई है। यह screen अब `/qr-history` पर जोड़ी गई है।
-- साझा ChatGPT लिंक खोलने का प्रयास access error से विफल हुआ। इसलिए इस map में स्थानीय `DESIGN.md`, `SCREENS.md`, `src/app/` route files और backend route/controller code को आधार बनाया गया है।
-- यह repo Expo SDK 58, Expo Router, TypeScript, Express 5 और SQLite/PostgreSQL database adapter का उपयोग करता है। SQLite default है; `DATABASE_URL` मिलने पर PostgreSQL चुना जाता है।
-- नीचे के `/...` paths Expo Router paths हैं। उनकी route wrappers `src/app/` में और screen components `src/features/` में हैं।
+- साझा ChatGPT लिंक खोलने का प्रयास access error से विफल हुआ। इसलिए इस map में स्थानीय `DESIGN.md`, `SCREENS.md`, `src/navigation/AppNavigator.tsx and src/features/` route files और backend route/controller code को आधार बनाया गया है।
+- यह repo Expo SDK 58, React Navigation, TypeScript, Express 5 और SQLite/PostgreSQL database adapter का उपयोग करता है। SQLite default है; `DATABASE_URL` मिलने पर PostgreSQL चुना जाता है।
+- नीचे के `/...` paths `src/shared/utils/navigation.ts` के app-internal aliases हैं। Screens `src/features/` में और stack/tab registration `src/navigation/AppNavigator.tsx` में है।
 - API base `EXPO_PUBLIC_API_URL` है। App API routes `/api` के नीचे हैं। Public QR pages `/q/:slug` पर हैं; इन्हें login की जरूरत नहीं है। Authenticated API calls में bearer token लगता है।
 - Status: **Integrated** = app/API/data flow code मौजूद; **Partial** = route या सीमित flow मौजूद, पर brief के सभी integrations नहीं; **Planned** = अलग screen/API अभी नहीं है।
 
@@ -21,7 +21,7 @@
 | 04 | OTP verification | `/otp` · `src/features/auth/screens/OtpScreen.tsx` | `POST /api/auth/send-otp`, `POST /api/auth/verify-otp`; signup/login code email पर भेजा जाता है। | Partial: email OTP delivery के लिए SMTP configured होना चाहिए। |
 | 05 | Signup | `/signup` · `src/features/auth/screens/SignupScreen.tsx` | `POST /api/auth/signup-request`; verified `POST /api/auth/verify-otp` के बाद account और business profile transaction में save होते हैं। | Integrated: email verification लागू है; phone ownership verify नहीं होती। |
 | 06 | Business profile/setup | `/business-profile` · `src/features/profile/screens/BusinessProfileScreen.tsx` | `GET /api/business/profile`, `PUT /api/business/profile`; logo upload `/api/upload`। | Partial: logo upload flow/remote storage सीमित है। |
-| 07 | Merchant dashboard | `/home` · `src/features/home/screens/HomeScreen.tsx` | `GET /api/dashboard`, `PATCH /api/dashboard/tasks/:id`। | Integrated |
+| 07 | Merchant dashboard | `/home` · `src/features/home/screens/HomeScreen.tsx` | `GET /api/dashboard`, `PATCH /api/dashboard/tasks/:id`; first-run tour `GET /api/tutorials/home`, `POST /api/tutorials/home/complete`, restart `POST /api/tutorials/home/restart`। | Integrated: API-saved coach marks guide QR creation, scanning, dashboard metrics, and Profile; restart is available in Profile. |
 | 08 | My QR Codes | `/my-qr` · `src/features/qr/screens/MyQrScreen.tsx` | `GET /api/qr`, `POST /api/qr/create`; status update `PATCH /api/qr/:id/status`। | Integrated |
 | 09 | Create Dynamic QR | `/create-qr` · `src/features/qr/screens/CreateQrScreen.tsx` | `GET /api/qr/types`, `POST /api/qr/create`, design validation `POST /api/qr/design/validate`। | Integrated |
 | 10 | Offer setup | `/offer-setup` · `src/features/offers/screens/OfferSetupScreen.tsx` | QR create/update: `POST /api/qr/create`, `PATCH /api/qr/:id/content`; merchant offers: `/api/offers`। | Integrated |
@@ -46,12 +46,13 @@
 | 29 | QR / coupon scanner | `/scanner` · `src/features/scanner/screens/ScanQrScreen.tsx` | Camera scan routes to public QR URL; coupon redemption API `POST /api/coupons/redeem`। | Partial: physical device scanning and redemption permissions need device verification |
 | 30 | Customer Rewards | `/customer-rewards` · `src/features/customer/screens/CustomerRewardsScreen.tsx` | `GET /api/customer/rewards`; claim coupons and issue coupon/reward tokens under `/api/customer/rewards`; merchant verifies and redeems coupon claims through `/api/coupons/*` and loyalty reward claims through `/api/loyalty/rewards/claim/*`. | Integrated: loyalty card, points history, saved coupons and short-lived reward QR claims are API-backed; points are deducted only when a merchant scans and accepts a reward. Physical-device QR redemption still needs verification. |
 | 31 | Public customer QR landing page | Web path `/q/:slug` (backend renderer) | `GET /q/:slug`, QR image `/q/:slug/image`; product catalogue `/api/public/qr/:publicId/products`; public catalogue enquiry form `POST /api/customer/enquiries` (rate limited); product detail/events routes. | Integrated for published QR/catalogue pages; public page does not require app install. Enquiry submissions are stored and visible in the merchant inbox. |
-| 32 | Profile & settings | `/profile` · `src/features/profile/screens/ProfileScreen.tsx` | `GET/PATCH /api/auth/profile`; `GET/PUT /api/business/profile`; logout `POST /api/auth/logout`। | Integrated |
+| 32 | Profile & settings | `/profile` · `src/features/profile/screens/ProfileScreen.tsx` | `GET/PATCH /api/auth/profile`; `GET/PUT /api/business/profile`; logout `POST /api/auth/logout`; restart Home tutorial `POST /api/tutorials/home/restart`। | Integrated |
 | 33 | Notifications | `/notifications` · `src/features/notifications/screens/NotificationsScreen.tsx` | `GET /api/notifications`, mark-read routes, `POST /api/notifications/register-token`। | Integrated; push delivery depends on device/provider setup |
 | 34 | AI marketing | No dedicated route found | No AI marketing API found. | Planned |
 | 35 | Referral | No dedicated route found | No referral API found. | Planned |
+| 36 | All Screen Guides | `/screen-guides` · `src/features/guides/screens/ScreenGuidesScreen.tsx` | Local typed screen-guide catalogue; links into existing app routes. | Integrated: QR creation, details, editing, version history, and the rest of the app have searchable how-to steps. |
 
-तालिका में 35 entries हैं क्योंकि QR setup के अलग content screens और नई history screen को अलग गिना गया है। 18-screen QR feature brief की progress संख्या को पूरी app की screen count न समझें।
+तालिका में 36 entries हैं क्योंकि QR setup के अलग content screens और नई history screen को अलग गिना गया है। 18-screen QR feature brief की progress संख्या को पूरी app की screen count न समझें।
 
 ## QR edit और history APIs: request flow
 

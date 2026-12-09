@@ -98,10 +98,21 @@ export async function validateUploads(db, userId, businessId, uploadIds, { image
 }
 
 export function sendProductError(res, error) {
-  const status = Number(error?.status || 500);
+  const databaseConflict =
+    ['23505', '23503', '23514', '23502'].includes(error?.code)
+    || String(error?.code || '').startsWith('SQLITE_CONSTRAINT_')
+    || Number(error?.errcode) === 19
+    || /(?:UNIQUE|FOREIGN KEY|CHECK|NOT NULL) constraint failed/i.test(String(error?.message || ''));
+  const explicitStatus = Number(error?.status);
+  const status = Number.isInteger(explicitStatus) && explicitStatus >= 400 && explicitStatus <= 599
+    ? explicitStatus
+    : databaseConflict ? 409 : 500;
+  const code = databaseConflict && status === 409
+    ? 'RECORD_CONFLICT'
+    : status >= 500 ? 'PRODUCT_ERROR' : error?.code || 'PRODUCT_ERROR';
   return res.status(status).json({
     success: false,
-    code: error?.code || 'PRODUCT_ERROR',
+    code,
     error: status >= 500 ? 'Could not complete the product request.' : error.message,
     message: status >= 500 ? undefined : error.message,
     ...(error?.data ? { data: error.data } : {}),

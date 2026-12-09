@@ -37,7 +37,7 @@ export default function BusinessProfileScreen() {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
-  const { data, isLoading } = useBusinessProfile();
+  const { data, isLoading, isError, isFetching, refetch } = useBusinessProfile();
   const updateMutation = useUpdateBusinessProfile();
 
   const [businessName, setBusinessName] = useState('');
@@ -110,6 +110,17 @@ export default function BusinessProfileScreen() {
           <ActivityIndicator size="large" color={DS.navy} />
           <Text style={styles.loadingText}>Loading business details...</Text>
         </View>
+      ) : isError || !data?.business ? (
+        <View style={styles.centerBox}>
+          <Text style={styles.loadErrorTitle}>Business details unavailable</Text>
+          <Text style={styles.loadingText}>Your saved profile could not be loaded. Retry before editing so existing details are not overwritten.</Text>
+          <AppButton
+            label={isFetching ? 'Retrying…' : 'Retry'}
+            disabled={isFetching}
+            onPress={() => { void refetch(); }}
+            containerStyle={styles.retryBtn}
+          />
+        </View>
       ) : (
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -119,12 +130,12 @@ export default function BusinessProfileScreen() {
             entering={reduceMotion ? undefined : FadeInUp.duration(220)}
             style={styles.statusPill}>
             <SymbolView
-              name={({ ios: 'checkmark.seal.fill', android: 'verified', web: 'verified' } as any)}
+              name={({ ios: 'storefront.fill', android: 'storefront', web: 'storefront' } as any)}
               size={16}
               tintColor="#10B981"
             />
             <Text style={styles.statusPillText}>
-              ScanOffer Verified Merchant • {data?.business?.plan?.toUpperCase() || 'STARTER'} PLAN
+              ScanOffer Business Profile • {data.business.plan?.toUpperCase() || 'STARTER'} PLAN
             </Text>
           </Animated.View>
 
@@ -281,7 +292,11 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontFamily: 'PlusJakartaSans_500Medium',
     fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 21,
   },
+  loadErrorTitle: { color: '#162D4A', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 17, textAlign: 'center' },
+  retryBtn: { minWidth: 150, marginTop: 4 },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',

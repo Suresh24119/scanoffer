@@ -56,6 +56,13 @@ const errorCodes = {
         message: 'Something went wrong. Please try again.',
       },
     },
+    PUBLIC_QR_URL_NOT_CONFIGURED: {
+      httpStatusCode: 503,
+      body: {
+        code: 'public_qr_url_not_configured',
+        message: 'The public QR address is not configured on this server.',
+      },
+    },
   },
 };
 

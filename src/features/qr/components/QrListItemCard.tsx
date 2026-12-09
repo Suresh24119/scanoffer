@@ -27,12 +27,16 @@ function QrListItemCardComponent({ item, index, onToggleStatus, isToggling }: Pr
   const currentContent = item.description?.trim() || item.destination?.trim() || 'Dynamic QR content';
 
   const handleCopyLink = async () => {
-    await Clipboard.setStringAsync(publicUrl);
-    Toast.show({
-      type: 'success',
-      text1: 'QR Link Copied',
-      text2: publicUrl,
-    });
+    try {
+      await Clipboard.setStringAsync(publicUrl);
+      Toast.show({
+        type: 'success',
+        text1: 'QR Link Copied',
+        text2: publicUrl,
+      });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Copy Failed', text2: 'Could not copy this QR link.' });
+    }
   };
 
   const handleShare = async () => {

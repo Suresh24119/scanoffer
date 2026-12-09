@@ -1,6 +1,13 @@
 import ServerError from '../utils/serverError.js';
 import Logger from '../service/logger/index.js';
 
+function respondWithRequestId(req, res, status, body) {
+  return res.status(status).json({
+    ...body,
+    request_id: req.requestId || null,
+  });
+}
+
 const errorHandler = (err, req, res, next) => {
   if (res.headersSent) return next(err);
 
@@ -11,17 +18,17 @@ const errorHandler = (err, req, res, next) => {
     } else {
       Logger.error(`[API ${errorInfo.httpStatusCode}] ${err.code}`);
     }
-    return res.status(errorInfo.httpStatusCode).json(errorInfo.body);
+    return respondWithRequestId(req, res, errorInfo.httpStatusCode, errorInfo.body);
   }
 
   if (err?.type === 'entity.too.large') {
-    return res.status(413).json({ success: false, code: 'REQUEST_TOO_LARGE', error: 'Request body is too large.' });
+    return respondWithRequestId(req, res, 413, { success: false, code: 'REQUEST_TOO_LARGE', error: 'Request body is too large.' });
   }
   if (err?.type === 'entity.parse.failed') {
-    return res.status(400).json({ success: false, code: 'INVALID_JSON', error: 'Request body must contain valid JSON.' });
+    return respondWithRequestId(req, res, 400, { success: false, code: 'INVALID_JSON', error: 'Request body must contain valid JSON.' });
   }
   if (err?.type === 'encoding.unsupported' || err?.type === 'charset.unsupported') {
-    return res.status(415).json({ success: false, code: 'UNSUPPORTED_REQUEST_ENCODING', error: 'Request encoding is not supported.' });
+    return respondWithRequestId(req, res, 415, { success: false, code: 'UNSUPPORTED_REQUEST_ENCODING', error: 'Request encoding is not supported.' });
   }
 
   const databaseConflict =
@@ -30,7 +37,7 @@ const errorHandler = (err, req, res, next) => {
     || Number(err?.errcode) === 19
     || /(?:UNIQUE|FOREIGN KEY|CHECK|NOT NULL) constraint failed/i.test(String(err?.message || ''));
   if (databaseConflict) {
-    return res.status(409).json({ success: false, code: 'RECORD_CONFLICT', error: 'The request conflicts with an existing or related record.' });
+    return respondWithRequestId(req, res, 409, { success: false, code: 'RECORD_CONFLICT', error: 'The request conflicts with an existing or related record.' });
   }
 
   const status = Number(err?.statusCode ?? err?.status);
@@ -58,12 +65,12 @@ const errorHandler = (err, req, res, next) => {
       ? err.code
       : `HTTP_${status}`;
     Logger.warn(`[API ${status}] ${safeCode} request=${req.requestId || 'unknown'}`);
-    return res.status(status).json({ success: false, code: safeCode, error: trustedMessage });
+    return respondWithRequestId(req, res, status, { success: false, code: safeCode, error: trustedMessage });
   }
 
   const safeCode = /^[A-Z][A-Z0-9_]{1,79}$/.test(String(err?.code || '')) ? err.code : 'INTERNAL_ERROR';
   Logger.error(`[API 500] ${safeCode} request=${req.requestId || 'unknown'}`);
-  return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  return respondWithRequestId(req, res, 500, { success: false, code: safeCode, error: 'Something went wrong. Please try again.' });
 };
 
 export default errorHandler;

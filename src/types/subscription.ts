@@ -5,6 +5,7 @@ export * from '@/features/plans/types';
 export interface SubscriptionPlansResponse {
   success: boolean;
   currency: string;
+  payment_providers?: { razorpay?: boolean };
   data: any[];
 }
 

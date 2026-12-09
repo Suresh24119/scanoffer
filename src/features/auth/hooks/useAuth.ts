@@ -3,7 +3,6 @@ import Toast from 'react-native-toast-message';
 
 import {
   loginWithCredentials,
-  registerAccount,
   requestSignup,
   sendOtp,
   verifyOtp,
@@ -129,30 +128,6 @@ export function useLoginWithCredentials() {
       Toast.show({
         type: 'error',
         text1: 'Login Failed',
-        text2: errMsg,
-        visibilityTime: 5000,
-      });
-    },
-  });
-}
-
-// ----------------------------------------------------
-// 6. Direct Register Mutation
-// ----------------------------------------------------
-export function useRegisterAccount() {
-  const queryClient = useQueryClient();
-
-  return useMutation<AuthPayload, any, SignupRequestPayload>({
-    mutationFn: (payload) => registerAccount(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
-      queryClient.invalidateQueries({ queryKey: qrKeys.all });
-    },
-    onError: (error) => {
-      const errMsg = extractErrorMessage(error, 'Registration failed.');
-      Toast.show({
-        type: 'error',
-        text1: 'Registration Failed',
         text2: errMsg,
         visibilityTime: 5000,
       });

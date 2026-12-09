@@ -434,8 +434,8 @@ export default function PdfImageSetupScreen() {
           <Text style={styles.hintText}>
           {storage
             ? mode === 'pdf'
-              ? `PDF files Â· Maximum ${storage.max_pdf_mb} MB per file`
-              : `JPG, PNG, WEBP Â· Maximum ${storage.max_image_mb} MB per image`
+              ? `PDF files · Maximum ${storage.max_pdf_mb} MB per file`
+              : `JPG, PNG, WEBP · Maximum ${storage.max_image_mb} MB per image`
             : 'Upload limits will appear when storage information loads.'}
           </Text>
 
@@ -459,7 +459,7 @@ export default function PdfImageSetupScreen() {
           <View style={styles.rowBetween}>
             <Text style={styles.cardTitle}>Uploaded Files</Text>
             <Text style={styles.countText}>
-              {files.length} file{files.length === 1 ? '' : 's'} Â· {formatBytes(files.reduce((s, f) => s + (f.sizeBytes || 0), 0))}
+              {files.length} file{files.length === 1 ? '' : 's'} · {formatBytes(files.reduce((s, f) => s + (f.sizeBytes || 0), 0))}
             </Text>
           </View>
 
@@ -486,10 +486,10 @@ export default function PdfImageSetupScreen() {
 
                   <View style={styles.fileActions}>
                     <Pressable onPress={() => { void handleMove(idx, -1); }} style={styles.smallBtn}>
-                      <Text style={styles.smallBtnText}>â†‘</Text>
+                      <Text style={styles.smallBtnText}>↑</Text>
                     </Pressable>
                     <Pressable onPress={() => { void handleMove(idx, 1); }} style={styles.smallBtn}>
-                      <Text style={styles.smallBtnText}>â†“</Text>
+                      <Text style={styles.smallBtnText}>↓</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => {
@@ -524,7 +524,7 @@ export default function PdfImageSetupScreen() {
         <AppButton
           disabled={saving || uploading}
           label={saving ? 'Saving...' : existingQrId ? 'Update Permanent QR' : 'Create Permanent QR'}
-          trailing="â†’"
+          trailing="→"
           onPress={() => { void handleSave(); }}
         />
       </ScrollView>
@@ -538,7 +538,7 @@ export default function PdfImageSetupScreen() {
               {files.map((f) => (
                 <View key={f.id} style={styles.previewFileRow}>
                   <Text numberOfLines={1} style={styles.previewFileName}>{f.title}</Text>
-                  {showDownloadBtn ? <Text style={styles.previewDl}>View Â· Download</Text> : <Text style={styles.previewDl}>View</Text>}
+                  {showDownloadBtn ? <Text style={styles.previewDl}>View · Download</Text> : <Text style={styles.previewDl}>View</Text>}
                 </View>
               ))}
             </View>

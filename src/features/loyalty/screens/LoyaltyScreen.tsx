@@ -1,4 +1,5 @@
 ﻿import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -61,15 +62,19 @@ export default function LoyaltyScreen() {
   const [historyMember, setHistoryMember] = useState<LoyaltyMember | null>(null);
   const [historyItems, setHistoryItems] = useState<LoyaltyTransactionItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const programValuesInitialized = useRef(false);
 
   const openMemberHistory = async (member: LoyaltyMember) => {
     setHistoryMember(member);
     setLoadingHistory(true);
+    setHistoryError('');
     try {
       const res = await getMemberPointTransactions(member.id);
       setHistoryItems(res.data || []);
     } catch {
       setHistoryItems([]);
+      setHistoryError('Could not load points history. Please try again.');
     } finally {
       setLoadingHistory(false);
     }
@@ -106,8 +111,12 @@ export default function LoyaltyScreen() {
 
   const copyRewardsLink = async () => {
     if (!rewardsLink) return;
-    const copied = await Clipboard.setStringAsync(rewardsLink, { android: { isSensitive: true } });
-    Toast.show(copied ? { type: 'success', text1: 'Rewards link copied' } : { type: 'error', text1: 'Could not copy the link' });
+    try {
+      const copied = await Clipboard.setStringAsync(rewardsLink, { android: { isSensitive: true } });
+      Toast.show(copied ? { type: 'success', text1: 'Rewards link copied' } : { type: 'error', text1: 'Could not copy the link' });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Could not copy the link' });
+    }
   };
 
   const [phone, setPhone] = useState('');
@@ -129,6 +138,15 @@ export default function LoyaltyScreen() {
   const dashQuery = useQuery({ queryKey: ['loyalty', 'dashboard'], queryFn: getLoyaltyDashboard });
   const membersQuery = useQuery({ queryKey: ['loyalty', 'members'], queryFn: listLoyaltyMembers });
   const rewardsQuery = useQuery({ queryKey: ['loyalty', 'rewards'], queryFn: listLoyaltyRewards });
+
+  useEffect(() => {
+    const program = dashQuery.data?.data?.program;
+    if (!program || programValuesInitialized.current) return;
+    programValuesInitialized.current = true;
+    setProgName(program.name || 'Shop Rewards');
+    setAmountPerPoint(String(program.purchase_amount_per_point ?? 10));
+    setWelcomeBonus(String(program.welcome_bonus_points ?? 50));
+  }, [dashQuery.data]);
 
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['loyalty'] });
@@ -189,6 +207,7 @@ export default function LoyaltyScreen() {
       invalidateAll();
       Toast.show({ type: 'success', text1: 'Program Updated' });
     },
+    onError: () => Toast.show({ type: 'error', text1: 'Could Not Save Program Rules', text2: 'Please try again.' }),
   });
 
   const redeemMut = useMutation({
@@ -209,8 +228,8 @@ export default function LoyaltyScreen() {
   const dash = dashQuery.data?.data;
   const members = membersQuery.data?.data || [];
   const rewards = rewardsQuery.data?.data || [];
-  const rate = dash?.program?.purchase_amount_per_point || 10;
-  const baseCalcPts = Math.floor(Number(calcAmount || 0) / Math.max(1, rate));
+  const rate = dash?.program?.purchase_amount_per_point ?? null;
+  const baseCalcPts = Math.floor(Number(calcAmount || 0) / Math.max(1, rate ?? 10));
   const totalCalcPts = Math.floor(baseCalcPts * (TIER_MULTIPLIERS[calcTier] || 1));
   const bonusCalcPts = Math.max(0, totalCalcPts - baseCalcPts);
   const pageBg = darkMode ? '#0B1220' : '#F7FEE7';
@@ -221,7 +240,7 @@ export default function LoyaltyScreen() {
         title="Loyalty & Rewards"
         showBack
         rightAction={
-          <Pressable onPress={() => setModal('program')} style={styles.headerChip}>
+          <Pressable disabled={dashQuery.isLoading || dashQuery.isError} accessibilityState={{ disabled: dashQuery.isLoading || dashQuery.isError }} onPress={() => setModal('program')} style={styles.headerChip}>
             <Text style={styles.headerChipText}>Rules</Text>
           </Pressable>
         }
@@ -231,18 +250,24 @@ export default function LoyaltyScreen() {
         refreshControl={<RefreshControl refreshing={dashQuery.isRefetching} onRefresh={invalidateAll} tintColor="#111827" />}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(32, insets.bottom + 24) }]}>
         <View style={styles.heroCard}>
-          <Text style={styles.kicker}>LOYALTY PROGRAM Â· {dash?.program?.name || 'CUSTOMER REWARDS'}</Text>
+          <Text style={styles.kicker}>LOYALTY PROGRAM · {dash?.program?.name || 'CUSTOMER REWARDS'}</Text>
           <View style={styles.statsRow}>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.stats?.loyalty_members ?? 0}</Text><Text style={styles.statLabel}>Members</Text></View>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.stats?.points_issued ?? 0}</Text><Text style={styles.statLabel}>Pts Issued</Text></View>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.stats?.rewards_redeemed ?? 0}</Text><Text style={styles.statLabel}>Redeemed</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.stats?.loyalty_members ?? 0 : '—'}</Text><Text style={styles.statLabel}>Members</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.stats?.points_issued ?? 0 : '—'}</Text><Text style={styles.statLabel}>Pts Issued</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.stats?.rewards_redeemed ?? 0 : '—'}</Text><Text style={styles.statLabel}>Redeemed</Text></View>
           </View>
-          <Text style={styles.heroSub}>Earn rate: â‚¹{rate} = 1 Point Â· Welcome Bonus: {dash?.program?.welcome_bonus_points ?? 0} pts</Text>
+          <Text style={styles.heroSub}>Earn rate: {rate === null ? '—' : `₹${rate}`} = 1 Point · Welcome Bonus: {dash?.program?.welcome_bonus_points ?? '—'} pts</Text>
           <View style={styles.heroActions}>
             <Pressable onPress={() => setModal('enroll')} style={styles.limeBtn}><Text style={styles.limeBtnText}>+ Enroll Member</Text></Pressable>
             <Pressable onPress={() => setModal('reward')} style={styles.ghostBtn}><Text style={styles.ghostBtnText}>+ New Reward</Text></Pressable>
           </View>
         </View>
+
+        {dashQuery.isError ? (
+          <Pressable accessibilityRole="button" onPress={() => { void dashQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}>
+            <Text style={[styles.muted, darkMode && styles.mutedDark]}>Could not load loyalty settings. Tap to retry.</Text>
+          </Pressable>
+        ) : null}
 
         <View style={styles.tabRow}>
           {(['overview', 'members', 'rewards', 'calculator'] as const).map((t) => {
@@ -255,27 +280,29 @@ export default function LoyaltyScreen() {
           })}
         </View>
 
-        {dashQuery.isLoading ? (
+        {dashQuery.isLoading && !dash ? (
           <ActivityIndicator size="large" color={darkMode ? '#BEF264' : '#111827'} />
         ) : tab === 'calculator' ? (
           <View style={[styles.card, darkMode && styles.cardDark]}>
             <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Loyalty Points Calculator</Text>
-            <TextInput value={calcAmount} onChangeText={setCalcAmount} keyboardType="numeric" placeholder="Purchase Amount (â‚¹)" style={[styles.input, darkMode && styles.inputDark]} />
+            <TextInput value={calcAmount} onChangeText={setCalcAmount} keyboardType="numeric" placeholder="Purchase Amount (₹)" style={[styles.input, darkMode && styles.inputDark]} />
             <View style={styles.tabRow}>
               {(['bronze', 'silver', 'gold', 'platinum'] as const).map((tier) => (
                 <Pressable key={tier} onPress={() => setCalcTier(tier)} style={[styles.tabChip, calcTier === tier && styles.tabChipActive]}>
-                  <Text style={[styles.tabText, calcTier === tier && styles.tabTextActive]}>{tier.toUpperCase()} ({TIER_MULTIPLIERS[tier]}Ã—)</Text>
+                  <Text style={[styles.tabText, calcTier === tier && styles.tabTextActive]}>{tier.toUpperCase()} ({TIER_MULTIPLIERS[tier]}×)</Text>
                 </Pressable>
               ))}
             </View>
             <View style={styles.calcSummary}>
-              <Text style={styles.calcLabel}>Base Points: {baseCalcPts} Â· Tier Bonus: +{bonusCalcPts}</Text>
+              <Text style={styles.calcLabel}>Base Points: {baseCalcPts} · Tier Bonus: +{bonusCalcPts}</Text>
               <Text style={styles.calcTotal}>{totalCalcPts} Points</Text>
             </View>
           </View>
         ) : tab === 'rewards' ? (
           <View style={{ gap: 12 }}>
-            {rewards.length === 0 ? (
+            {rewardsQuery.isLoading ? <ActivityIndicator color={darkMode ? '#BEF264' : '#111827'} /> : rewardsQuery.isError ? (
+              <Pressable accessibilityRole="button" onPress={() => { void rewardsQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}><Text style={[styles.muted, darkMode && styles.mutedDark]}>Could not load rewards. Tap to retry.</Text></Pressable>
+            ) : rewards.length === 0 ? (
               <View style={[styles.card, darkMode && styles.cardDark]}>
                 <Text style={[styles.muted, darkMode && styles.mutedDark]}>No rewards created yet. Tap "+ New Reward" to add one.</Text>
               </View>
@@ -284,7 +311,7 @@ export default function LoyaltyScreen() {
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{rw.name}</Text>
-                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{rw.requiredPoints} Points Â· Value â‚¹{rw.rewardValue} Â· Redeemed {rw.redeemedCount}</Text>
+                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{rw.requiredPoints} Points · Value ₹{rw.rewardValue} · Redeemed {rw.redeemedCount}</Text>
                   </View>
                   <Pressable onPress={() => setRedeemTarget(rw)} style={styles.limeBtn}><Text style={styles.limeBtnText}>Redeem</Text></Pressable>
                 </View>
@@ -293,7 +320,13 @@ export default function LoyaltyScreen() {
           </View>
         ) : (
           <View style={{ gap: 12 }}>
-            {(tab === 'overview' ? (dash?.top_customers || []) : members).length === 0 ? (
+            {tab === 'members' && membersQuery.isLoading ? (
+              <ActivityIndicator color={darkMode ? '#BEF264' : '#111827'} />
+            ) : tab === 'members' && membersQuery.isError ? (
+              <Pressable accessibilityRole="button" onPress={() => { void membersQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}><Text style={[styles.muted, darkMode && styles.mutedDark]}>Could not load loyalty members. Tap to retry.</Text></Pressable>
+            ) : tab === 'overview' && dashQuery.isError && !dash ? (
+              <Pressable accessibilityRole="button" onPress={() => { void dashQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}><Text style={[styles.muted, darkMode && styles.mutedDark]}>Could not load top members. Tap to retry.</Text></Pressable>
+            ) : (tab === 'overview' ? (dash?.top_customers || []) : members).length === 0 ? (
               <View style={[styles.card, darkMode && styles.cardDark]}>
                 <Text style={[styles.muted, darkMode && styles.mutedDark]}>No loyalty members yet. Enroll your first customer to start issuing points.</Text>
               </View>
@@ -301,8 +334,8 @@ export default function LoyaltyScreen() {
               <View key={m.id} style={[styles.card, darkMode && styles.cardDark]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{m.customerName} Â· {m.membershipLevel.toUpperCase()}</Text>
-                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{m.membershipNumber} Â· {m.customerPhone}</Text>
+                    <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{m.customerName} · {m.membershipLevel.toUpperCase()}</Text>
+                    <Text style={[styles.muted, darkMode && styles.mutedDark]}>{m.membershipNumber} · {m.customerPhone}</Text>
                   </View>
                   <Text style={styles.pointsBadge}>{m.availablePoints} pts</Text>
                 </View>
@@ -326,28 +359,28 @@ export default function LoyaltyScreen() {
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Enroll Loyalty Customer</Text>
                 <TextInput value={name} onChangeText={setName} placeholder="Customer Name" style={styles.input} />
                 <TextInput value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Mobile Number *" style={styles.input} />
-                <AppButton disabled={enrollMut.isPending} label={enrollMut.isPending ? 'Enrollingâ€¦' : 'Enroll Member'} onPress={() => enrollMut.mutate()} />
+                <AppButton disabled={enrollMut.isPending} label={enrollMut.isPending ? 'Enrolling…' : 'Enroll Member'} onPress={() => enrollMut.mutate()} />
               </>
             ) : modal === 'earn' ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Add Points for {selectedMember?.customerName}</Text>
-                <TextInput value={purchaseAmount} onChangeText={setPurchaseAmount} keyboardType="numeric" placeholder="Purchase Amount (â‚¹)" style={styles.input} />
+                <TextInput value={purchaseAmount} onChangeText={setPurchaseAmount} keyboardType="numeric" placeholder="Purchase Amount (₹)" style={styles.input} />
                 <TextInput value={orderRef} onChangeText={setOrderRef} placeholder="Order Reference (optional)" style={styles.input} />
-                <AppButton disabled={earnMut.isPending} label={earnMut.isPending ? 'Creditingâ€¦' : 'Credit Points'} onPress={() => earnMut.mutate()} />
+                <AppButton disabled={earnMut.isPending} label={earnMut.isPending ? 'Crediting…' : 'Credit Points'} onPress={() => earnMut.mutate()} />
               </>
             ) : modal === 'reward' ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Create Reward</Text>
-                <TextInput value={rewardName} onChangeText={setRewardName} placeholder="Reward Name (e.g. â‚¹100 OFF)" style={styles.input} />
+                <TextInput value={rewardName} onChangeText={setRewardName} placeholder="Reward Name (e.g. ₹100 OFF)" style={styles.input} />
                 <TextInput value={rewardPoints} onChangeText={setRewardPoints} keyboardType="numeric" placeholder="Required Points" style={styles.input} />
-                <TextInput value={rewardValue} onChangeText={setRewardValue} keyboardType="numeric" placeholder="Discount Value (â‚¹)" style={styles.input} />
-                <AppButton disabled={createRewardMut.isPending} label={createRewardMut.isPending ? 'Creatingâ€¦' : 'Create Reward'} onPress={() => createRewardMut.mutate()} />
+                <TextInput value={rewardValue} onChangeText={setRewardValue} keyboardType="numeric" placeholder="Discount Value (₹)" style={styles.input} />
+                <AppButton disabled={createRewardMut.isPending} label={createRewardMut.isPending ? 'Creating…' : 'Create Reward'} onPress={() => createRewardMut.mutate()} />
               </>
             ) : modal === 'program' ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Loyalty Program Rules</Text>
                 <TextInput value={progName} onChangeText={setProgName} placeholder="Program Name" style={styles.input} />
-                <TextInput value={amountPerPoint} onChangeText={setAmountPerPoint} keyboardType="numeric" placeholder="â‚¹ per 1 Point (e.g. 10)" style={styles.input} />
+                <TextInput value={amountPerPoint} onChangeText={setAmountPerPoint} keyboardType="numeric" placeholder="₹ per 1 Point (e.g. 10)" style={styles.input} />
                 <TextInput value={welcomeBonus} onChangeText={setWelcomeBonus} keyboardType="numeric" placeholder="Welcome Bonus Points" style={styles.input} />
                 <AppButton disabled={programMut.isPending} label="Save Program Rules" onPress={() => programMut.mutate()} />
               </>
@@ -362,13 +395,13 @@ export default function LoyaltyScreen() {
           <View style={styles.loyaltyCardSheet}>
             <Text style={styles.kicker}>DIGITAL LOYALTY CARD</Text>
             <Text style={styles.heroTitle}>{cardMember?.customerName}</Text>
-            <Text style={styles.heroSub}>{cardMember?.membershipNumber} Â· {cardMember?.membershipLevel.toUpperCase()} MEMBER</Text>
+            <Text style={styles.heroSub}>{cardMember?.membershipNumber} · {cardMember?.membershipLevel.toUpperCase()} MEMBER</Text>
             <Text style={styles.cardPointsHero}>{cardMember?.availablePoints ?? 0} Points</Text>
             <Text style={styles.heroSub}>Lifetime Qualifying: {cardMember?.lifetimeQualifyingPoints ?? 0} pts</Text>
             {!rewardsLink ? (
               <AppButton
                 disabled={!cardMember || sharingMemberId === cardMember.id}
-                label={sharingMemberId === cardMember?.id ? 'Creating linkâ€¦' : 'Create customer rewards link'}
+                label={sharingMemberId === cardMember?.id ? 'Creating link…' : 'Create customer rewards link'}
                 onPress={() => { if (cardMember) void createRewardsLink(cardMember); }}
               />
             ) : (
@@ -384,7 +417,7 @@ export default function LoyaltyScreen() {
                   disabled={sharingMemberId === cardMember?.id}
                   onPress={() => { if (cardMember) void createRewardsLink(cardMember); }}
                   style={styles.rotateLinkButton}>
-                  <Text style={styles.rotateLinkText}>{sharingMemberId === cardMember?.id ? 'Creatingâ€¦' : 'Create a new link'}</Text>
+                  <Text style={styles.rotateLinkText}>{sharingMemberId === cardMember?.id ? 'Creating…' : 'Create a new link'}</Text>
                 </Pressable>
               </View>
             )}
@@ -414,8 +447,13 @@ export default function LoyaltyScreen() {
       <Modal transparent visible={Boolean(historyMember)} animationType="slide" onRequestClose={() => setHistoryMember(null)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, darkMode && styles.cardDark, { maxHeight: '75%' }]}>
-            <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>{historyMember?.customerName} Â· Points History</Text>
-            {loadingHistory ? <ActivityIndicator color="#111827" /> : historyItems.length === 0 ? (
+            <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>{historyMember?.customerName} · Points History</Text>
+            {loadingHistory ? <ActivityIndicator color="#111827" /> : historyError ? (
+              <View style={{ gap: 10 }}>
+                <Text style={styles.muted}>{historyError}</Text>
+                <AppButton label="Try again" variant="secondary" onPress={() => { if (historyMember) void openMemberHistory(historyMember); }} />
+              </View>
+            ) : historyItems.length === 0 ? (
               <Text style={styles.muted}>No points transactions yet.</Text>
             ) : (
               <ScrollView contentContainerStyle={{ gap: 8 }}>

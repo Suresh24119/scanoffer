@@ -84,6 +84,15 @@ export const controller = async (req, res, _next, db) => {
   try {
     await sendOtpEmail(rawEmail, code, 'signup', fullName);
   } catch {
+    await db.exec('BEGIN IMMEDIATE');
+    try {
+      await db.prepare('DELETE FROM otps WHERE id = ?').run(otpId);
+      await db.prepare('DELETE FROM pending_signups WHERE id = ?').run(pendingId);
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK').catch(() => {});
+      throw error;
+    }
     return res.status(503).json({ success: false, code: 'EMAIL_DELIVERY_FAILED', error: 'Verification email could not be delivered. Please try again.' });
   }
 

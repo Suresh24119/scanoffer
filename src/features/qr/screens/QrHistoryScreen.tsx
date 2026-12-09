@@ -33,6 +33,7 @@ import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
 import { router, useLocalSearchParams } from '@/shared/utils/navigation';
+import { extractErrorMessage } from '@/shared/utils/normalize';
 
 type Period = '7' | '30' | '90' | 'all';
 type ContentFilter = string;
@@ -119,6 +120,7 @@ export default function QrHistoryScreen() {
   const [comparing, setComparing] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<QrContentHistoryItem | null>(null);
   const [validationResult, setValidationResult] = useState<QrRestoreValidationResponse['data'] | null>(null);
+  const [validationError, setValidationError] = useState('');
   const [validatingRestore, setValidatingRestore] = useState(false);
   const [restoreReason, setRestoreReason] = useState('');
   const [restoreSuccess, setRestoreSuccess] = useState<{ newVersion: number; fromVersion: number; permanentUrl: string } | null>(null);
@@ -208,25 +210,25 @@ export default function QrHistoryScreen() {
     setPendingRestore(entry);
     setRestoreReason('');
     setValidationResult(null);
+    setValidationError('');
     setValidatingRestore(true);
     void Haptics.selectionAsync().catch(() => {});
     try {
       const res = await validateQrHistoryRestore(qrId, String(entry.contentVersion ?? entry.id));
+      if (!res?.data) {
+        setValidationError('The server did not return a restore check. Please try again.');
+        return;
+      }
       setValidationResult(res.data);
-    } catch {
-      setValidationResult({
-        version: Number(entry.contentVersion || 1),
-        can_restore: true,
-        issues: [],
-        can_restore_as_draft: true,
-      });
+    } catch (error) {
+      setValidationError(extractErrorMessage(error, 'Could not check whether this version can be restored.'));
     } finally {
       setValidatingRestore(false);
     }
   };
 
   const executeRestore = async () => {
-    if (!current || !pendingRestore) return;
+    if (!current || !pendingRestore || !validationResult?.can_restore) return;
     try {
       const result = await restoreMutation.mutateAsync({
         qrId,
@@ -249,6 +251,7 @@ export default function QrHistoryScreen() {
   };
 
   const handleRestoreAsDraft = async (entry: QrContentHistoryItem) => {
+    if (!validationResult?.can_restore_as_draft) return;
     setCreatingDraft(true);
     try {
       await createDraftFromQrHistory(qrId, String(entry.contentVersion ?? entry.id));
@@ -488,7 +491,14 @@ export default function QrHistoryScreen() {
             <View style={styles.modalHandle} />
             {validatingRestore ? (
               <View style={styles.emptyState}><ActivityIndicator color={darkMode ? '#BEF264' : '#111827'} /><Text style={[styles.bodyMuted, darkMode && styles.mutedDark]}>Checking restoration eligibility…</Text></View>
-            ) : validationResult && !validationResult.can_restore ? (
+            ) : validationError || !validationResult ? (
+              <>
+                <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Could not check this version</Text>
+                <Text style={[styles.bodyMuted, darkMode && styles.mutedDark]}>{validationError || 'Retry the restore check before publishing this version.'}</Text>
+                <AppButton label="Try again" onPress={() => { if (pendingRestore) void startRestoreFlow(pendingRestore); }} />
+                <Pressable accessibilityRole="button" onPress={() => setPendingRestore(null)} style={styles.loadMore}><Text style={[styles.loadMoreText, darkMode && styles.textDark]}>Cancel</Text></Pressable>
+              </>
+            ) : !validationResult.can_restore ? (
               <>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>Update Required Before Publishing</Text>
                 {validationResult.issues.map((issue) => (
@@ -497,7 +507,7 @@ export default function QrHistoryScreen() {
                     <Text style={[styles.bodyMuted, darkMode && styles.mutedDark]}>{issue.message}</Text>
                   </View>
                 ))}
-                <AppButton disabled={creatingDraft} label={creatingDraft ? 'Creating draft…' : 'Restore as Draft & Edit'} onPress={() => { if (pendingRestore) void handleRestoreAsDraft(pendingRestore); }} />
+                {validationResult.can_restore_as_draft ? <AppButton disabled={creatingDraft} label={creatingDraft ? 'Creating draft…' : 'Restore as Draft & Edit'} onPress={() => { if (pendingRestore) void handleRestoreAsDraft(pendingRestore); }} /> : <Text style={[styles.bodyMuted, darkMode && styles.mutedDark]}>This version cannot be restored as a draft.</Text>}
                 <Pressable accessibilityRole="button" onPress={() => setPendingRestore(null)} style={styles.loadMore}><Text style={[styles.loadMoreText, darkMode && styles.textDark]}>Cancel</Text></Pressable>
               </>
             ) : (

@@ -12,6 +12,7 @@ const env = {
   jwtSecret: process.env.JWT_SECRET || '',
   databaseUrl: process.env.DATABASE_URL || '',
   dbPath: process.env.DB_PATH || './data/scanoffer.sqlite',
+  publicQrBaseUrl: process.env.PUBLIC_QR_BASE_URL?.trim() || '',
   corsOrigin: process.env.CORS_ORIGIN || '',
   smtpHost: process.env.SMTP_HOST || '',
   smtpPort: Number(process.env.SMTP_PORT || 587),

@@ -74,11 +74,11 @@ export default function InvoiceDetailsScreen() {
 
               <View style={styles.row}>
                 <Text style={styles.totalLabel}>Total Paid</Text>
-                <Text style={styles.totalVal}>â‚¹{amount}</Text>
+                <Text style={styles.totalVal}>₹{amount}</Text>
               </View>
             </View>
 
-            <AppButton label="Share / Download Receipt â†—" onPress={handleShareInvoice} />
+            <AppButton label="Share / Download Receipt ↗" onPress={handleShareInvoice} />
           </>
         )}
       </ScrollView>

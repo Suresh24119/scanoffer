@@ -13,9 +13,7 @@ export const controller = async (req, res, _next, db) => {
   }
 
   const existingUser = await db.prepare('SELECT id, full_name AS fullName FROM users WHERE email = ?').get(rawEmail);
-  let pendingSignup = type === 'signup'
-    ? await db.prepare('SELECT id FROM pending_signups WHERE email = ?').get(rawEmail)
-    : null;
+  let pendingSignup = null;
 
   if (!isEmailConfigured()) {
     return res.status(503).json({ success: false, code: 'EMAIL_PROVIDER_NOT_CONFIGURED', error: 'Email verification is not configured on this server.' });
@@ -50,7 +48,7 @@ export const controller = async (req, res, _next, db) => {
         await db.exec('ROLLBACK');
         return res.status(409).json({ success: false, error: 'An account with this email already exists. Please log in.' });
       }
-      pendingSignup = await db.prepare(`SELECT id FROM pending_signups WHERE email = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`).get(rawEmail);
+      pendingSignup = await db.prepare(`SELECT id, otp_code, expires_at FROM pending_signups WHERE email = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`).get(rawEmail);
     }
     const currentOtp = await db.prepare(`SELECT created_at FROM otps WHERE email = ? AND type = ? ${db.isPostgres ? 'FOR UPDATE' : ''}`).get(rawEmail, type);
     const currentSentAt = Date.parse(currentOtp?.created_at || '');
@@ -74,6 +72,20 @@ export const controller = async (req, res, _next, db) => {
   try {
     await sendOtpEmail(rawEmail, code, type, existingUser?.fullName || '');
   } catch {
+    await db.exec('BEGIN IMMEDIATE');
+    try {
+      await db.prepare('DELETE FROM otps WHERE id = ?').run(otpId);
+      if (pendingSignup) {
+        await db.prepare(`
+          UPDATE pending_signups SET otp_code = ?, expires_at = ?
+          WHERE id = ? AND otp_code = ?
+        `).run(pendingSignup.otp_code, pendingSignup.expires_at, pendingSignup.id, codeHash);
+      }
+      await db.exec('COMMIT');
+    } catch (error) {
+      await db.exec('ROLLBACK').catch(() => {});
+      throw error;
+    }
     return res.status(503).json({ success: false, code: 'EMAIL_DELIVERY_FAILED', error: 'Verification email could not be delivered. Please try again.' });
   }
 

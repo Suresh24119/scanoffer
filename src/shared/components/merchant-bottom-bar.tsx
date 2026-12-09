@@ -6,6 +6,7 @@ import { UpgradeSubscriptionModal } from '@/features/plans/components/UpgradeSub
 import { checkQrEligibility } from '@/features/plans/services/subscriptionApi';
 import type { SubscriptionEligibility } from '@/types/subscription';
 import { router } from '@/shared/utils/navigation';
+import { extractErrorMessage } from '@/shared/utils/normalize';
 
 import { QrColors } from '@/shared/constants/theme';
 
@@ -13,28 +14,35 @@ export type MerchantTab = 'home' | 'my-qr' | 'analytics' | 'profile' | 'create';
 
 type Props = {
   activeTab?: MerchantTab;
+  accessibilityHidden?: boolean;
 };
 
-export function MerchantBottomBar({ activeTab }: Props) {
+export function MerchantBottomBar({ activeTab, accessibilityHidden = false }: Props) {
   const insets = useSafeAreaInsets();
   const [checking, setChecking] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [limitData, setLimitData] = useState<SubscriptionEligibility | null>(null);
+  const [eligibilityError, setEligibilityError] = useState('');
 
   const handleCreatePress = async () => {
     if (activeTab === 'create' || checking) return;
+    setEligibilityError('');
     try {
       setChecking(true);
       const res = await checkQrEligibility();
+      if (!res?.data) {
+        setEligibilityError('Could not check QR availability. Tap here to try again.');
+        return;
+      }
       if (res?.data && !res.data.allowed) {
         setLimitData(res.data);
         setShowUpgradeModal(true);
         return;
       }
       router.push('/create-qr');
-    } catch (error: any) {
-      if (error?.response?.status === 401) return;
-      router.push('/create-qr');
+    } catch (error) {
+      if ((error as any)?.response?.status === 401) return;
+      setEligibilityError(`${extractErrorMessage(error, 'Could not check QR availability.')} Tap here to try again.`);
     } finally {
       setChecking(false);
     }
@@ -52,7 +60,21 @@ export function MerchantBottomBar({ activeTab }: Props) {
 
   return (
     <>
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      {eligibilityError ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Retry QR availability check. ${eligibilityError}`}
+          accessibilityElementsHidden={accessibilityHidden}
+          importantForAccessibility={accessibilityHidden ? 'no-hide-descendants' : 'auto'}
+          onPress={() => { void handleCreatePress(); }}
+          style={[styles.eligibilityError, { bottom: Math.max(insets.bottom, 10) + 76 }]}>
+          <Text style={styles.eligibilityErrorText} numberOfLines={2}>{eligibilityError}</Text>
+        </Pressable>
+      ) : null}
+      <View
+        accessibilityElementsHidden={accessibilityHidden}
+        importantForAccessibility={accessibilityHidden ? 'no-hide-descendants' : 'auto'}
+        style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       {leftTabs.map((tab) => {
         const isActive = activeTab === tab.key;
         return (
@@ -129,7 +151,7 @@ export function MerchantBottomBar({ activeTab }: Props) {
 }
 
 const styles = StyleSheet.create({
-  // DS Â§8.1: white bg, 1px border #E2E8F0
+  // DS §8.1: white bg, 1px border #E2E8F0
   bottomBar: {
     position: 'absolute',
     bottom: 0,
@@ -151,6 +173,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
+  },
+  eligibilityError: {
+    position: 'absolute',
+    zIndex: 10,
+    left: 12,
+    right: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    backgroundColor: '#FEF2F2',
+  },
+  eligibilityErrorText: {
+    color: '#B91C1C',
+    fontFamily: 'PlusJakartaSans_500Medium',
+    fontSize: 12,
+    textAlign: 'center',
   },
   bottomLabel: {
     color: '#94A3B8',

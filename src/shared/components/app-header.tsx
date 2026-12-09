@@ -21,6 +21,7 @@ import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
+import { GuideHeaderButton } from '@/shared/components/guide-header-button';
 import { DS } from '@/shared/constants/theme';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
 import { router } from '@/shared/utils/navigation';
@@ -84,6 +85,7 @@ export function AppHeader({
 
         {/* Right: custom action or default profile circle */}
         <View style={styles.right}>
+          <GuideHeaderButton screenTitle={title} />
           {rightAction !== undefined ? (
             rightAction
           ) : (

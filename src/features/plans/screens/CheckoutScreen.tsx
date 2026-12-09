@@ -45,12 +45,17 @@ export default function CheckoutScreen() {
   const [cadence, setCadence] = useState<'monthly' | 'yearly'>(
     params.cadence === 'yearly' ? 'yearly' : 'monthly',
   );
-  const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'netbanking'>('upi');
   const [step, setStep] = useState<CheckoutStep>('review');
   const [errorMessage, setErrorMessage] = useState('');
   const [paymentData, setPaymentData] = useState<any>(null);
 
-  const { data: planRes, isLoading: loadingPlan } = useQuery({
+  const {
+    data: planRes,
+    isLoading: loadingPlan,
+    isError: planLoadError,
+    isFetching: fetchingPlan,
+    refetch: refetchPlan,
+  } = useQuery({
     queryKey: ['subscription', 'plan', planId],
     queryFn: () => getPlanDetails(planId),
   });
@@ -59,14 +64,25 @@ export default function CheckoutScreen() {
   const planName = plan?.name || params.planName || 'Starter';
   const qrLimit = plan?.qr_limit ?? Number(params.qrLimit || 5);
   const shopLimit = plan?.shop_limit ?? 1;
+  const monthlyPrice = Number(plan?.monthly_price);
+  const yearlyPrice = Number(plan?.yearly_price);
+  const yearlySavingsPercent = Number.isFinite(monthlyPrice) && monthlyPrice > 0 && Number.isFinite(yearlyPrice)
+    ? Math.max(0, Math.round((1 - yearlyPrice / (monthlyPrice * 12)) * 100))
+    : 0;
   const payableAmount = plan
     ? cadence === 'yearly'
-      ? plan.yearly_price
-      : plan.monthly_price
+      ? yearlyPrice
+      : monthlyPrice
     : Number(params.price || 99);
+  const checkoutUnavailable = !plan || !Number.isFinite(payableAmount) || payableAmount <= 0;
 
   const handlePayNow = async () => {
     if (step === 'processing') return;
+    if (checkoutUnavailable) {
+      setErrorMessage('The plan price is unavailable. Retry loading the plan before checkout.');
+      setStep('failed');
+      return;
+    }
     if (Platform.OS !== 'web') {
       Toast.show({
         type: 'info',
@@ -125,6 +141,17 @@ export default function CheckoutScreen() {
             <ActivityIndicator size="large" color={DS.navy} />
             <Text style={styles.stateSub}>Loading plan details from server...</Text>
           </View>
+        ) : planLoadError || checkoutUnavailable ? (
+          <View style={styles.stateCard}>
+            <Text style={styles.stateTitle}>Plan details unavailable</Text>
+            <Text style={styles.stateSub}>We couldn’t confirm the current price and limits. Load the plan again before continuing.</Text>
+            <AppButton
+              label={fetchingPlan ? 'Loading plan…' : 'Retry'}
+              disabled={fetchingPlan}
+              onPress={() => { void refetchPlan(); }}
+              containerStyle={{ width: '100%', marginTop: 8 }}
+            />
+          </View>
         ) : step === 'processing' ? (
           <View style={styles.stateCard}>
             <ActivityIndicator size="large" color={DS.navy} />
@@ -149,7 +176,7 @@ export default function CheckoutScreen() {
 
             {paymentData?.can_create_qr !== false ? (
               <AppButton
-                label="Create New QR Code â†’"
+                label="Create New QR Code →"
                 onPress={() => router.replace('/create-qr')}
                 containerStyle={{ width: '100%', marginTop: 8 }}
               />
@@ -188,10 +215,10 @@ export default function CheckoutScreen() {
               <Text style={styles.kicker}>UPGRADE YOUR PLAN</Text>
               <Text style={styles.planHeading}>{planName} Plan</Text>
               <Text style={styles.planPriceBig}>
-                â‚¹{payableAmount} <Text style={styles.planPriceUnit}>/ {cadence === 'yearly' ? 'yr' : 'mo'}</Text>
+                ₹{payableAmount} <Text style={styles.planPriceUnit}>/ {cadence === 'yearly' ? 'yr' : 'mo'}</Text>
               </Text>
               <Text style={styles.planMeta}>
-                {qrLimit} Dynamic QR Codes â€¢ {shopLimit} Shop{shopLimit > 1 ? 's' : ''} â€¢ Unlimited Updates
+                {qrLimit} Dynamic QR Codes • {shopLimit} Shop{shopLimit > 1 ? 's' : ''} • Unlimited Updates
               </Text>
 
               {/* Billing Cycle Toggle */}
@@ -207,7 +234,7 @@ export default function CheckoutScreen() {
                   onPress={() => setCadence('yearly')}
                   style={[styles.cycleBtn, cadence === 'yearly' && styles.cycleBtnActive]}>
                   <Text style={[styles.cycleText, cadence === 'yearly' && styles.cycleTextActive]}>
-                    Yearly (Save 16.7%)
+                    {yearlySavingsPercent > 0 ? `Yearly (Save ${yearlySavingsPercent}%)` : 'Yearly'}
                   </Text>
                 </Pressable>
               </View>
@@ -215,29 +242,20 @@ export default function CheckoutScreen() {
 
             {/* Payment Method */}
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Payment Method</Text>
+              <Text style={styles.sectionTitle}>Payment methods</Text>
+              <Text style={styles.methodSub}>Choose your method on Razorpay’s secure checkout page. Available options depend on your payment account.</Text>
               {([
                 { id: 'upi', title: 'UPI Payment', sub: 'Google Pay, PhonePe & supported UPI apps' },
                 { id: 'card', title: 'Credit / Debit Card', sub: 'Supported Visa, Mastercard & RuPay cards' },
                 { id: 'netbanking', title: 'Net Banking', sub: 'All major Indian banks via Razorpay' },
-              ] as const).map((m) => {
-                const active = paymentMethod === m.id;
-                return (
-                  <Pressable
-                    key={m.id}
-                    onPress={() => {
-                      void Haptics.selectionAsync().catch(() => {});
-                      setPaymentMethod(m.id);
-                    }}
-                    style={[styles.methodItem, active && styles.methodItemSelected]}>
+              ] as const).map((m) => (
+                  <View key={m.id} style={styles.methodItem}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.methodTitle}>{m.title}</Text>
                       <Text style={styles.methodSub}>{m.sub}</Text>
                     </View>
-                    <View style={[styles.radioOuter, active && { borderColor: '#111827', backgroundColor: '#111827' }]} />
-                  </Pressable>
-                );
-              })}
+                  </View>
+                ))}
             </View>
 
             {/* Order Summary */}
@@ -252,25 +270,26 @@ export default function CheckoutScreen() {
                 <Text style={styles.priceValue}>{cadence === 'yearly' ? 'Yearly' : 'Monthly'}</Text>
               </View>
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Plan Amount</Text>
-                <Text style={styles.priceValue}>â‚¹{payableAmount}</Text>
-              </View>
-              <View style={styles.dividerLight} />
-              <View style={styles.priceRow}>
-                <Text style={styles.totalLabel}>Illustrative Total</Text>
-                <Text style={styles.totalDark}>â‚¹{payableAmount}</Text>
+                <Text style={styles.priceLabel}>Amount due now</Text>
+                <Text style={styles.priceValue}>₹{payableAmount}</Text>
               </View>
               <Text style={styles.methodSub}>
-                Final tax and billing details come from the payment provider (Razorpay).
+                Final amount and any applicable taxes are confirmed on Razorpay before payment.
               </Text>
             </View>
 
             <AppButton
-              label={`Pay â‚¹${payableAmount} Securely`}
-              trailing="â†’"
+              label={Platform.OS === 'web' ? `Pay ₹${payableAmount} Securely` : 'Mobile billing is not available yet'}
+              trailing={Platform.OS === 'web' ? '→' : undefined}
               onPress={handlePayNow}
+              disabled={Platform.OS !== 'web'}
               containerStyle={styles.payBtn}
             />
+            {Platform.OS !== 'web' ? (
+              <Text style={styles.methodSub}>
+                Play Store and App Store subscription billing are not configured in this build. Your plan will not be charged here.
+              </Text>
+            ) : null}
 
             <Pressable onPress={() => router.back()} style={styles.secondaryLink}>
               <Text style={styles.secondaryLinkText}>Cancel Checkout</Text>

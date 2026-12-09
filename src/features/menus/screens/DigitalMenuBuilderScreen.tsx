@@ -306,7 +306,7 @@ export default function DigitalMenuBuilderScreen() {
         const res = await createQrMutation.mutateAsync({
           title: menu.name,
           contentType: 'menu',
-          description: `${categories.length} categories â€¢ ${items.length} items â€¢ ${menu.description}`,
+          description: `${categories.length} categories • ${items.length} items • ${menu.description}`,
           isDynamic: true,
           design: {
             foreground_color: '#111827',
@@ -335,7 +335,7 @@ export default function DigitalMenuBuilderScreen() {
       Toast.show({
         type: 'error',
         text1: qrId ? 'QR Created, Link Pending' : 'Could Not Create QR',
-        text2: qrId ? `${message} Tap â€œFinish QR Setupâ€ to retry linking.` : message,
+        text2: qrId ? `${message} Tap “Finish QR Setup” to retry linking.` : message,
         visibilityTime: 6000,
       });
     } finally {
@@ -438,8 +438,8 @@ export default function DigitalMenuBuilderScreen() {
         <View style={styles.dietRow}>
           {([
             { id: 'all', label: 'All Items' },
-            { id: 'veg', label: 'â— Veg' },
-            { id: 'non_veg', label: 'â— Non-Veg' },
+            { id: 'veg', label: '● Veg' },
+            { id: 'non_veg', label: '● Non-Veg' },
           ] as const).map((d) => {
             const active = dietFilter === d.id;
             return (
@@ -469,7 +469,7 @@ export default function DigitalMenuBuilderScreen() {
                     <Image source={{ uri: item.imageUrl }} style={styles.foodThumb} />
                   ) : (
                     <View style={styles.foodPlaceholder}>
-                      <Text style={{ fontSize: 20 }}>ðŸ½ï¸</Text>
+                      <Text style={{ fontSize: 20 }}>🍽️</Text>
                     </View>
                   )}
                   <View style={{ flex: 1, gap: 3 }}>
@@ -484,9 +484,9 @@ export default function DigitalMenuBuilderScreen() {
 
                     <Text style={styles.itemTitle}>{item.name}</Text>
                     <View style={styles.priceRow}>
-                      <Text style={styles.salePrice}>â‚¹{displayPrice}</Text>
+                      <Text style={styles.salePrice}>₹{displayPrice}</Text>
                       {item.salePrice !== null && item.salePrice < item.price ? (
-                        <Text style={styles.strikePrice}>â‚¹{item.price}</Text>
+                        <Text style={styles.strikePrice}>₹{item.price}</Text>
                       ) : null}
                     </View>
                   </View>
@@ -526,7 +526,7 @@ export default function DigitalMenuBuilderScreen() {
         <AppButton
           disabled={creatingQr}
           label={creatingQr ? 'Setting up QR...' : existingQrId ? 'Save & Return to QR' : pendingQrId ? 'Finish QR Setup' : 'Generate Permanent Menu QR'}
-          trailing="â†’"
+          trailing="→"
           onPress={() => { void handleGenerateMenuQr(); }}
         />
       </ScrollView>
@@ -573,7 +573,7 @@ export default function DigitalMenuBuilderScreen() {
 
               <View style={styles.twoCol}>
                 <View style={{ flex: 1, gap: 6 }}>
-                  <Text style={styles.label}>Regular Price (â‚¹) *</Text>
+                  <Text style={styles.label}>Regular Price (₹) *</Text>
                   <TextInput
                     keyboardType="numeric"
                     value={itemPrice}
@@ -584,7 +584,7 @@ export default function DigitalMenuBuilderScreen() {
                   />
                 </View>
                 <View style={{ flex: 1, gap: 6 }}>
-                  <Text style={styles.label}>Discount Price (â‚¹)</Text>
+                  <Text style={styles.label}>Discount Price (₹)</Text>
                   <TextInput
                     keyboardType="numeric"
                     value={itemSalePrice}
@@ -680,7 +680,7 @@ export default function DigitalMenuBuilderScreen() {
           <View style={styles.previewPhone}>
             <View style={styles.previewHeader}>
               <Text style={styles.previewTitle}>{menu?.name || 'The Food Corner'}</Text>
-              <Text style={styles.previewSub}>Digital Food Menu Â· Always Updated</Text>
+              <Text style={styles.previewSub}>Digital Food Menu · Always Updated</Text>
             </View>
             <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 10 }}>
               {items
@@ -692,7 +692,7 @@ export default function DigitalMenuBuilderScreen() {
                       <Text style={styles.previewDishDesc}>{i.description || i.categoryName}</Text>
                     </View>
                     <Text style={styles.previewDishPrice}>
-                      â‚¹{i.salePrice !== null ? i.salePrice : i.price}
+                      ₹{i.salePrice !== null ? i.salePrice : i.price}
                     </Text>
                   </View>
                 ))}

@@ -10,17 +10,35 @@ import { router } from '@/shared/utils/navigation';
 export default function PaymentHistoryScreen() {
   const insets = useSafeAreaInsets();
 
-  const { data: paymentsData, isLoading: loadingPay } = useQuery({
+  const {
+    data: paymentsData,
+    isLoading: loadingPay,
+    isError: paymentsError,
+    isFetching: fetchingPayments,
+    refetch: refetchPayments,
+  } = useQuery({
     queryKey: ['payments', 'history'],
     queryFn: getPaymentHistory,
   });
 
-  const { data: invoicesData } = useQuery({
+  const {
+    data: invoicesData,
+    isLoading: loadingInvoices,
+    isError: invoicesError,
+    isFetching: fetchingInvoices,
+    refetch: refetchInvoices,
+  } = useQuery({
     queryKey: ['payments', 'invoices'],
     queryFn: getInvoices,
   });
 
-  const { data: subHistoryData } = useQuery({
+  const {
+    data: subHistoryData,
+    isLoading: loadingSubHistory,
+    isError: subHistoryError,
+    isFetching: fetchingSubHistory,
+    refetch: refetchSubHistory,
+  } = useQuery({
     queryKey: ['subscription', 'history'],
     queryFn: getSubscriptionHistory,
   });
@@ -37,6 +55,13 @@ export default function PaymentHistoryScreen() {
         <Text style={styles.sectionTitle}>Payment Transactions</Text>
         {loadingPay ? (
           <ActivityIndicator size="large" color={DS.navy} />
+        ) : paymentsError ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Payment history could not be loaded.</Text>
+            <Pressable accessibilityRole="button" disabled={fetchingPayments} onPress={() => { void refetchPayments(); }} style={styles.retryButton}>
+              <Text style={styles.retryText}>{fetchingPayments ? 'Retrying…' : 'Retry'}</Text>
+            </Pressable>
+          </View>
         ) : payments.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>No payment transactions yet.</Text>
@@ -46,10 +71,10 @@ export default function PaymentHistoryScreen() {
             <View key={p.id} style={styles.card}>
               <View style={styles.row}>
                 <Text style={styles.title}>Plan: {String(p.plan_id || '').toUpperCase()}</Text>
-                <Text style={styles.amount}>â‚¹{(p.amount_paise || 0) / 100}</Text>
+                <Text style={styles.amount}>₹{(p.amount_paise || 0) / 100}</Text>
               </View>
               <Text style={styles.sub}>
-                Provider: {p.provider} â€¢ Status: {String(p.status || 'paid').toUpperCase()}
+                Provider: {p.provider} • Status: {String(p.status || '—').toUpperCase()}
               </Text>
               <Text style={styles.date}>{new Date(p.paid_at).toLocaleString()}</Text>
             </View>
@@ -57,7 +82,16 @@ export default function PaymentHistoryScreen() {
         )}
 
         <Text style={[styles.sectionTitle, { marginTop: 8 }]}>Invoices ({invoices.length})</Text>
-        {invoices.length === 0 ? (
+        {loadingInvoices ? (
+          <ActivityIndicator size="small" color={DS.navy} />
+        ) : invoicesError ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Invoices could not be loaded.</Text>
+            <Pressable accessibilityRole="button" disabled={fetchingInvoices} onPress={() => { void refetchInvoices(); }} style={styles.retryButton}>
+              <Text style={styles.retryText}>{fetchingInvoices ? 'Retrying…' : 'Retry'}</Text>
+            </Pressable>
+          </View>
+        ) : invoices.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>No invoices generated yet.</Text>
           </View>
@@ -69,19 +103,28 @@ export default function PaymentHistoryScreen() {
               style={styles.card}>
               <View style={styles.row}>
                 <Text style={styles.title}>Invoice #{inv.invoice_number}</Text>
-                <Text style={styles.amount}>â‚¹{(inv.amount_paise || 0) / 100}</Text>
+                <Text style={styles.amount}>₹{(inv.amount_paise || 0) / 100}</Text>
               </View>
-              <Text style={styles.sub}>{inv.plan_name} Plan â€¢ Tap to view receipt â†’</Text>
+              <Text style={styles.sub}>{inv.plan_name} Plan • Tap to view receipt →</Text>
               <Text style={styles.date}>{new Date(inv.created_at).toLocaleString()}</Text>
             </Pressable>
           ))
         )}
 
         <Text style={[styles.sectionTitle, { marginTop: 8 }]}>Plan Activity ({subHistory.length})</Text>
-        {subHistory.map((h) => (
+        {loadingSubHistory ? (
+          <ActivityIndicator size="small" color={DS.navy} />
+        ) : subHistoryError ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Plan activity could not be loaded.</Text>
+            <Pressable accessibilityRole="button" disabled={fetchingSubHistory} onPress={() => { void refetchSubHistory(); }} style={styles.retryButton}>
+              <Text style={styles.retryText}>{fetchingSubHistory ? 'Retrying…' : 'Retry'}</Text>
+            </Pressable>
+          </View>
+        ) : subHistory.map((h) => (
           <View key={h.id} style={styles.card}>
             <Text style={styles.title}>
-              {String(h.fromPlan || '').toUpperCase()} â†’ {String(h.toPlan || '').toUpperCase()}
+              {String(h.fromPlan || '').toUpperCase()} → {String(h.toPlan || '').toUpperCase()}
             </Text>
             <Text style={styles.sub}>Action: {h.action}</Text>
             <Text style={styles.date}>{new Date(h.createdAt).toLocaleString()}</Text>
@@ -99,6 +142,8 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderRadius: 8, borderWidth: 1, borderColor: '#DDE7ED', padding: 14, gap: 4 },
   emptyCard: { backgroundColor: '#FFFFFF', borderRadius: 8, borderWidth: 1, borderColor: '#DDE7ED', padding: 18, alignItems: 'center' },
   emptyText: { color: '#64748B', fontFamily: 'PlusJakartaSans_500Medium', fontSize: 13 },
+  retryButton: { minHeight: 48, minWidth: 80, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  retryText: { color: '#047857', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 14, color: '#162D4A' },
   amount: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 15, color: '#047857' },

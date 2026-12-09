@@ -12,7 +12,11 @@ export class RazorpayError extends Error {
 }
 
 export function razorpayIsConfigured() {
-  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+  return Boolean(
+    process.env.RAZORPAY_KEY_ID?.trim()
+    && process.env.RAZORPAY_KEY_SECRET?.trim()
+    && process.env.RAZORPAY_WEBHOOK_SECRET?.trim(),
+  );
 }
 
 function authHeaders() {

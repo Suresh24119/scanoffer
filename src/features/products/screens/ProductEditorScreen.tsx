@@ -80,12 +80,12 @@ export default function ProductEditorScreen() {
           </View>
           <View style={styles.card}>
             <Text style={styles.section}>Category</Text>
-            {categories.isLoading ? <ActivityIndicator color="#111827" /> : categoryOptions.length === 0 ? <Text style={styles.helper}>No categories yet. Add one in Manage store â†’ Categories.</Text> : <View style={styles.categoryWrap}>{categoryOptions.filter((item) => !item.isArchived && item.isActive).map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: form.categoryId === item.id }} onPress={() => set('categoryId', item.id)} style={[styles.categoryChip, form.categoryId === item.id && styles.categoryChipActive]}><Text style={[styles.categoryText, form.categoryId === item.id && styles.categoryTextActive]}>{item.parentId ? `â†³ ${item.name}` : item.name}</Text></Pressable>)}</View>}
+            {categories.isLoading ? <ActivityIndicator color="#111827" /> : categories.isError ? <Pressable accessibilityRole="button" onPress={() => { void categories.refetch(); }} style={styles.retry}><Text style={styles.retryText}>Could not load categories. Tap to retry.</Text></Pressable> : categoryOptions.length === 0 ? <Text style={styles.helper}>No categories yet. Add one in Manage store → Categories.</Text> : <View style={styles.categoryWrap}>{categoryOptions.filter((item) => !item.isArchived && item.isActive).map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: form.categoryId === item.id }} onPress={() => set('categoryId', item.id)} style={[styles.categoryChip, form.categoryId === item.id && styles.categoryChipActive]}><Text style={[styles.categoryText, form.categoryId === item.id && styles.categoryTextActive]}>{item.parentId ? `↳ ${item.name}` : item.name}</Text></Pressable>)}</View>}
           </View>
           <View style={styles.card}>
             <Text style={styles.section}>Pricing</Text>
-            <View style={styles.row}><View style={styles.half}><FormField label="MRP (â‚¹)" value={form.mrp} onChangeText={(value) => set('mrp', value)} placeholder="0.00" inputProps={{ keyboardType: 'decimal-pad' }} /></View><View style={styles.half}><FormField label="Selling price (â‚¹) *" value={form.sellingPrice} onChangeText={(value) => set('sellingPrice', value)} placeholder="0.00" inputProps={{ keyboardType: 'decimal-pad' }} /></View></View>
-            <FormField label="Cost price (private) (â‚¹)" value={form.costPrice} onChangeText={(value) => set('costPrice', value)} placeholder="Only you can see this" inputProps={{ keyboardType: 'decimal-pad' }} />
+            <View style={styles.row}><View style={styles.half}><FormField label="MRP (₹)" value={form.mrp} onChangeText={(value) => set('mrp', value)} placeholder="0.00" inputProps={{ keyboardType: 'decimal-pad' }} /></View><View style={styles.half}><FormField label="Selling price (₹) *" value={form.sellingPrice} onChangeText={(value) => set('sellingPrice', value)} placeholder="0.00" inputProps={{ keyboardType: 'decimal-pad' }} /></View></View>
+            <FormField label="Cost price (private) (₹)" value={form.costPrice} onChangeText={(value) => set('costPrice', value)} placeholder="Only you can see this" inputProps={{ keyboardType: 'decimal-pad' }} />
           </View>
           <View style={styles.card}>
             <Text style={styles.section}>Inventory</Text>
@@ -95,14 +95,14 @@ export default function ProductEditorScreen() {
           <View style={styles.card}>
             <Text style={styles.section}>Product photo</Text>
             {form.images.map((image, index) => <View key={`product-image-${index}`} style={styles.imageSlot}><MediaUploader value={image.url} onChange={(url, meta) => setForm((current) => ({ ...current, imagesChanged: true, images: current.images.map((existing, imageIndex) => imageIndex === index ? { url, uploadId: meta?.uploadId || '' } : existing) }))} label={index === 0 ? 'Main product photo' : `Product photo ${index + 1}`} helperText="Choose a clear photo. It must finish uploading before saving." />{form.images.length > 1 ? <Pressable accessibilityRole="button" onPress={() => setForm((current) => ({ ...current, imagesChanged: true, images: current.images.filter((_item, imageIndex) => imageIndex !== index) }))} style={styles.removeImage}><Text style={styles.removeImageText}>Remove photo</Text></Pressable> : null}</View>)}
-            {form.images.length < imageLimit ? <Pressable accessibilityRole="button" onPress={() => setForm((current) => ({ ...current, images: [...current.images, { url: '', uploadId: '' }] }))} style={styles.addImage}><Text style={styles.addImageText}>+ Add another photo Â· {form.images.length}/{imageLimit}</Text></Pressable> : <Text style={styles.helper}>{form.images.length}/{imageLimit} photos allowed on your plan.</Text>}
+            {form.images.length < imageLimit ? <Pressable accessibilityRole="button" onPress={() => setForm((current) => ({ ...current, images: [...current.images, { url: '', uploadId: '' }] }))} style={styles.addImage}><Text style={styles.addImageText}>+ Add another photo · {form.images.length}/{imageLimit}</Text></Pressable> : <Text style={styles.helper}>{form.images.length}/{imageLimit} photos allowed on your plan.</Text>}
           </View>
           <View style={styles.card}>
             <Text style={styles.section}>Customer visibility</Text>
             <SwitchRow title={form.status === 'published' ? 'Published to customer catalogue' : 'Keep as draft'} active={form.status === 'published'} onPress={() => set('status', form.status === 'published' ? 'draft' : 'published')} />
             <Text style={styles.helper}>{form.status === 'published' ? 'Customers can see this product on published catalogues.' : 'Draft products stay private and cannot appear on public QR pages.'}</Text>
           </View>
-          <AppButton label={mutation.isPending ? 'Savingâ€¦' : productId ? 'Save changes' : 'Create product'} disabled={!canSave} onPress={() => mutation.mutate()} containerStyle={styles.submit} />
+          <AppButton label={mutation.isPending ? 'Saving…' : productId ? 'Save changes' : 'Create product'} disabled={!canSave} onPress={() => mutation.mutate()} containerStyle={styles.submit} />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

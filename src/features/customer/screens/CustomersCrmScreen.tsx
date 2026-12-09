@@ -50,6 +50,7 @@ export default function CustomersCrmScreen() {
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [completingFollowupId, setCompletingFollowupId] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
@@ -99,6 +100,7 @@ export default function CustomersCrmScreen() {
       void queryClient.invalidateQueries({ queryKey: ['crm', 'customer', selectedId] });
       Toast.show({ type: 'success', text1: 'Note Saved' });
     },
+    onError: () => Toast.show({ type: 'error', text1: 'Could Not Save Note', text2: 'Please try again.' }),
   });
 
   const followupMut = useMutation({
@@ -108,6 +110,7 @@ export default function CustomersCrmScreen() {
       invalidateAll();
       Toast.show({ type: 'success', text1: 'Follow-up Scheduled' });
     },
+    onError: () => Toast.show({ type: 'error', text1: 'Could Not Schedule Follow-up', text2: 'Please try again.' }),
   });
 
   const handleExport = async () => {
@@ -143,10 +146,10 @@ export default function CustomersCrmScreen() {
         <View style={styles.heroCard}>
           <Text style={styles.kicker}>CUSTOMER OVERVIEW</Text>
           <View style={styles.statsRow}>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.total_customers ?? 0}</Text><Text style={styles.statLabel}>Total</Text></View>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.active_customers ?? 0}</Text><Text style={styles.statLabel}>Active</Text></View>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.vip_customers ?? 0}</Text><Text style={styles.statLabel}>VIP</Text></View>
-            <View style={styles.statBox}><Text style={styles.statVal}>{dash?.repeat_customers ?? 0}</Text><Text style={styles.statLabel}>Repeat</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.total_customers ?? 0 : '—'}</Text><Text style={styles.statLabel}>Total</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.active_customers ?? 0 : '—'}</Text><Text style={styles.statLabel}>Active</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.vip_customers ?? 0 : '—'}</Text><Text style={styles.statLabel}>VIP</Text></View>
+            <View style={styles.statBox}><Text style={styles.statVal}>{dashQuery.data ? dash?.repeat_customers ?? 0 : '—'}</Text><Text style={styles.statLabel}>Repeat</Text></View>
           </View>
           <View style={styles.rowGap}>
             <Pressable onPress={() => setShowAdd(true)} style={styles.limeBtn}><Text style={styles.limeBtnText}>+ Add New Customer</Text></Pressable>
@@ -156,25 +159,43 @@ export default function CustomersCrmScreen() {
           </View>
         </View>
 
+        {dashQuery.isError ? (
+          <Pressable accessibilityRole="button" onPress={() => { void dashQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}>
+            <Text style={styles.muted}>Could not load customer overview. Tap to retry.</Text>
+          </Pressable>
+        ) : null}
+
         {tab === 'followups' ? (
           <View style={{ gap: 10 }}>
-            {followupsQuery.isLoading ? <FollowupListSkeleton darkMode={darkMode} /> : followups.length === 0 ? (
+            {followupsQuery.isLoading ? <FollowupListSkeleton darkMode={darkMode} /> : followupsQuery.isError ? (
+              <Pressable accessibilityRole="button" onPress={() => { void followupsQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}><Text style={styles.muted}>Could not load follow-ups. Tap to retry.</Text></Pressable>
+            ) : followups.length === 0 ? (
               <View style={[styles.card, darkMode && styles.cardDark]}><Text style={styles.muted}>No follow-up reminders scheduled yet.</Text></View>
             ) : followups.map((f) => (
               <View key={f.id} style={[styles.card, darkMode && styles.cardDark]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{f.title}</Text>
-                    <Text style={styles.muted}>{f.customerName} Â· {new Date(f.reminderAt).toLocaleString()}</Text>
+                    <Text style={styles.muted}>{f.customerName} · {new Date(f.reminderAt).toLocaleString()}</Text>
                   </View>
                   {f.status === 'pending' ? (
                     <Pressable
+                      accessibilityRole="button"
+                      disabled={completingFollowupId === f.id}
                       onPress={async () => {
-                        await updateCrmFollowupStatus(f.id, 'completed');
-                        invalidateAll();
+                        setCompletingFollowupId(f.id);
+                        try {
+                          await updateCrmFollowupStatus(f.id, 'completed');
+                          invalidateAll();
+                          Toast.show({ type: 'success', text1: 'Follow-up Completed' });
+                        } catch {
+                          Toast.show({ type: 'error', text1: 'Could Not Complete Follow-up', text2: 'Please try again.' });
+                        } finally {
+                          setCompletingFollowupId(null);
+                        }
                       }}
                       style={styles.limeBtn}>
-                      <Text style={styles.limeBtnText}>Complete</Text>
+                      <Text style={styles.limeBtnText}>{completingFollowupId === f.id ? 'Saving…' : 'Complete'}</Text>
                     </Pressable>
                   ) : <Text style={styles.badge}>{f.status.toUpperCase()}</Text>}
                 </View>
@@ -186,7 +207,7 @@ export default function CustomersCrmScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search name, mobile or codeâ€¦"
+              placeholder="Search name, mobile or code…"
               placeholderTextColor="#64748B"
               style={[styles.input, darkMode && styles.inputDark]}
             />
@@ -198,18 +219,20 @@ export default function CustomersCrmScreen() {
               ))}
             </ScrollView>
 
-            {listQuery.isLoading ? <CustomerListSkeleton darkMode={darkMode} /> : customers.length === 0 ? (
+            {listQuery.isLoading ? <CustomerListSkeleton darkMode={darkMode} /> : listQuery.isError ? (
+              <Pressable accessibilityRole="button" onPress={() => { void listQuery.refetch(); }} style={[styles.card, darkMode && styles.cardDark]}><Text style={styles.muted}>Could not load customers. Tap to retry.</Text></Pressable>
+            ) : customers.length === 0 ? (
               <View style={[styles.card, darkMode && styles.cardDark]}><Text style={styles.muted}>No customers found. Tap "+ Add New Customer" to register one.</Text></View>
             ) : customers.map((c: CrmCustomer) => (
               <Pressable key={c.id} onPress={() => setSelectedId(c.id)} style={[styles.card, darkMode && styles.cardDark]}>
                 <View style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.cardTitle, darkMode && styles.textDark]}>{c.fullName}</Text>
-                    <Text style={styles.muted}>{c.mobile_number_masked} Â· {c.customerCode}</Text>
+                    <Text style={styles.muted}>{c.mobile_number_masked} · {c.customerCode}</Text>
                   </View>
                   <Text style={styles.badge}>{c.customerGroup.toUpperCase()}</Text>
                 </View>
-                <Text style={styles.muted}>Purchases: {c.totalPurchases} Â· Lifetime Value: â‚¹{c.lifetimeOrderValue}</Text>
+                <Text style={styles.muted}>Purchases: {c.totalPurchases} · Lifetime Value: ₹{c.lifetimeOrderValue}</Text>
               </Pressable>
             ))}
           </>
@@ -230,7 +253,7 @@ export default function CustomersCrmScreen() {
                 </Pressable>
               ))}
             </View>
-            <AppButton disabled={addMut.isPending} label={addMut.isPending ? 'Savingâ€¦' : 'Save Customer'} onPress={() => addMut.mutate()} />
+            <AppButton disabled={addMut.isPending} label={addMut.isPending ? 'Saving…' : 'Save Customer'} onPress={() => addMut.mutate()} />
             <Pressable onPress={() => setShowAdd(false)} style={styles.cancelLink}><Text style={styles.muted}>Cancel</Text></Pressable>
           </View>
         </View>
@@ -239,14 +262,19 @@ export default function CustomersCrmScreen() {
       <Modal transparent visible={Boolean(selectedId)} animationType="slide" onRequestClose={() => setSelectedId(null)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, darkMode && styles.cardDark, { maxHeight: '85%' }]}>
-            {detailQuery.isLoading || !detail ? <ActivityIndicator color="#111827" /> : (
+            {detailQuery.isLoading ? <ActivityIndicator color="#111827" /> : detailQuery.isError || !detail ? (
+              <View style={{ gap: 12, alignItems: 'center' }}>
+                <Text style={styles.muted}>Could not load this customer&apos;s details.</Text>
+                <AppButton label="Retry" variant="secondary" onPress={() => { void detailQuery.refetch(); }} />
+              </View>
+            ) : (
               <ScrollView contentContainerStyle={{ gap: 12 }}>
                 <Text style={[styles.sectionTitle, darkMode && styles.textDark]}>{detail.fullName}</Text>
-                <Text style={styles.muted}>{detail.customerCode} Â· {detail.mobileE164} Â· {detail.customerGroup.toUpperCase()}</Text>
-                <Text style={styles.muted}>Purchases: {detail.totalPurchases} Â· Lifetime Value: â‚¹{detail.lifetimeOrderValue}</Text>
+                <Text style={styles.muted}>{detail.customerCode} · {detail.mobileE164} · {detail.customerGroup.toUpperCase()}</Text>
+                <Text style={styles.muted}>Purchases: {detail.totalPurchases} · Lifetime Value: ₹{detail.lifetimeOrderValue}</Text>
 
                 <Text style={[styles.cardTitle, darkMode && styles.textDark]}>Add Internal Note</Text>
-                <TextInput value={noteInput} onChangeText={setNoteInput} placeholder="Customer preference or noteâ€¦" style={styles.input} />
+                <TextInput value={noteInput} onChangeText={setNoteInput} placeholder="Customer preference or note…" style={styles.input} />
                 <AppButton disabled={noteMut.isPending || !noteInput.trim()} label="Save Note" onPress={() => noteMut.mutate()} />
 
                 {(detail.notes || []).map((n) => (
@@ -257,7 +285,7 @@ export default function CustomersCrmScreen() {
                 ))}
 
                 <Text style={[styles.cardTitle, darkMode && styles.textDark]}>Schedule Follow-up</Text>
-                <TextInput value={followupTitle} onChangeText={setFollowupTitle} placeholder="Follow-up reminder titleâ€¦" style={styles.input} />
+                <TextInput value={followupTitle} onChangeText={setFollowupTitle} placeholder="Follow-up reminder title…" style={styles.input} />
                 <AppButton disabled={followupMut.isPending || !followupTitle.trim()} label="Add Follow-up" variant="secondary" onPress={() => followupMut.mutate()} />
               </ScrollView>
             )}

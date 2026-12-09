@@ -7,8 +7,9 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "node --watch-path=src src/index.js",
-    "start": "node src/index.js"
+    "dev": "node ../scripts/with-supported-node.cjs node --watch-path=src src/index.js",
+    "start": "node ../scripts/with-supported-node.cjs node src/index.js",
+    "install:supported": "node ../scripts/with-supported-node.cjs npm install"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

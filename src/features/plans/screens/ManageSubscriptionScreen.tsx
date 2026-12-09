@@ -18,7 +18,6 @@ import {
   cancelSubscription,
   getCurrentSubscription,
   getSubscriptionPreferences,
-  restorePurchases,
   updateSubscriptionPreferences,
 } from '@/features/plans/services/subscriptionApi';
 import { AppButton } from '@/shared/components/app-button';
@@ -31,7 +30,13 @@ export default function ManageSubscriptionScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
-  const { data: subRes, isLoading } = useQuery({
+  const {
+    data: subRes,
+    isLoading,
+    isError: subscriptionLoadError,
+    isFetching: fetchingSubscription,
+    refetch: refetchSubscription,
+  } = useQuery({
     queryKey: ['subscription', 'current'],
     queryFn: getCurrentSubscription,
   });
@@ -68,19 +73,6 @@ export default function ManageSubscriptionScreen() {
   const usagePct = qrLimit > 0 ? Math.min(100, Math.round((qrUsed / qrLimit) * 100)) : 0;
   const autoRenew = Boolean(sub?.auto_renew);
   const isExpired = Boolean(sub?.is_expired);
-
-  const restoreMut = useMutation({
-    mutationFn: restorePurchases,
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['subscription'] });
-      Toast.show({
-        type: 'success',
-        text1: 'Purchases Restored',
-        text2: `Active Plan: ${res?.data?.plan_name || planName}`,
-      });
-    },
-    onError: (e) => Toast.show({ type: 'error', text1: 'Restore Failed', text2: extractErrorMessage(e, 'Error') }),
-  });
 
   const cancelMut = useMutation({
     mutationFn: cancelSubscription,
@@ -153,6 +145,16 @@ export default function ManageSubscriptionScreen() {
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}>
         {isLoading && !sub ? (
           <ActivityIndicator size="large" color={DS.navy} style={{ marginTop: 32 }} />
+        ) : subscriptionLoadError || !sub ? (
+          <View style={styles.card}>
+            <Text style={styles.cardHeading}>Subscription details unavailable</Text>
+            <Text style={styles.prefHint}>We could not confirm your plan or QR allowance. Retry before managing billing.</Text>
+            <AppButton
+              label={fetchingSubscription ? 'Retrying…' : 'Retry'}
+              disabled={fetchingSubscription}
+              onPress={() => { void refetchSubscription(); }}
+            />
+          </View>
         ) : (
           <>
             {isExpired ? (
@@ -202,7 +204,7 @@ export default function ManageSubscriptionScreen() {
             <View style={styles.card}>
               <Text style={styles.cardHeading}>Plan &amp; Billing Actions</Text>
               <AppButton
-                label="Upgrade / Change Plan â†’"
+                label="Upgrade / Change Plan →"
                 onPress={() => router.push('/plans')}
               />
               <Pressable
@@ -210,14 +212,9 @@ export default function ManageSubscriptionScreen() {
                 style={styles.outlineBtn}>
                 <Text style={styles.outlineBtnText}>Payment History &amp; Invoices</Text>
               </Pressable>
-              <Pressable
-                onPress={() => restoreMut.mutate()}
-                disabled={restoreMut.isPending}
-                style={styles.outlineBtn}>
-                <Text style={styles.outlineBtnText}>
-                  {restoreMut.isPending ? 'Restoring Purchases...' : 'Restore Purchases'}
-                </Text>
-              </Pressable>
+              <Text style={styles.prefHint}>
+                Razorpay subscriptions are linked to your ScanOffer account. App Store and Google Play purchase restoration is not available.
+              </Text>
               {planId !== 'free' && autoRenew ? (
                 <Pressable
                   onPress={confirmCancel}

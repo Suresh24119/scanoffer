@@ -7,6 +7,7 @@ import {
   sendProductError,
   withImmediateTransaction,
 } from './productHelpers.js';
+import { lockBusinessNamespace } from '../../utils/databaseLocks.js';
 
 export const listCategories = async (req, res, _next, db) => {
   try {
@@ -20,7 +21,7 @@ export const listCategories = async (req, res, _next, db) => {
         (SELECT COUNT(*) FROM products pr WHERE pr.category_id = c.id AND pr.is_archived = 0) AS productCount
       FROM product_categories c LEFT JOIN product_categories p ON p.id = c.parent_id
       WHERE c.business_id = ? AND c.is_archived = ?
-      ORDER BY c.parent_id IS NOT NULL, c.sort_order, c.name COLLATE NOCASE
+      ORDER BY c.parent_id IS NOT NULL, c.sort_order, LOWER(c.name)
     `).all(context.business.id, includeArchived ? 1 : 0);
     return res.json({ success: true, data: rows.map((row) => ({ ...row, isActive: Boolean(row.isActive), isArchived: Boolean(row.isArchived), productCount: Number(row.productCount || 0) })) });
   } catch (error) { return sendProductError(res, error); }
@@ -40,16 +41,18 @@ export const createCategory = async (req, res, _next, db) => {
       const parent = await db.prepare('SELECT id FROM product_categories WHERE id = ? AND business_id = ? AND is_archived = 0').get(parentId, context.business.id);
       if (!parent) throw makeProductError(400, 'CATEGORY_NOT_FOUND', 'Choose a parent category from this business.');
     }
-    const duplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE AND is_archived = 0').get(context.business.id, name);
+    const duplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND is_archived = 0').get(context.business.id, name);
     if (duplicate) throw makeProductError(409, 'DUPLICATE_CATEGORY', 'A category with this name already exists.');
-    const archivedDuplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE AND is_archived = 1').get(context.business.id, name);
+    const archivedDuplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND is_archived = 1').get(context.business.id, name);
     if (archivedDuplicate) throw makeProductError(409, 'CATEGORY_ARCHIVED', 'A matching archived category exists. Restore it before creating another.');
     const now = nowIso();
     const id = newId();
     await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'category-names');
       const latestCount = await db.prepare('SELECT COUNT(*) AS total FROM product_categories WHERE business_id=? AND is_archived=0').get(context.business.id);
       if (Number(latestCount?.total || 0) >= context.plan.productCategoryLimit) throw makeProductError(403, 'CATEGORY_LIMIT_REACHED', `Your ${context.plan.name} plan allows ${context.plan.productCategoryLimit} categories.`, { show_upgrade_modal: true });
-      if (await db.prepare('SELECT id FROM product_categories WHERE business_id=? AND name=? COLLATE NOCASE AND is_archived=0').get(context.business.id, name)) throw makeProductError(409, 'DUPLICATE_CATEGORY', 'A category with this name already exists.');
+      if (await db.prepare('SELECT id FROM product_categories WHERE business_id=? AND LOWER(name)=LOWER(?) AND is_archived=0').get(context.business.id, name)) throw makeProductError(409, 'DUPLICATE_CATEGORY', 'A category with this name already exists.');
+      if (await db.prepare('SELECT id FROM product_categories WHERE business_id=? AND LOWER(name)=LOWER(?) AND is_archived=1').get(context.business.id, name)) throw makeProductError(409, 'CATEGORY_ARCHIVED', 'A matching archived category exists. Restore it before creating another.');
       await db.prepare(`INSERT INTO product_categories (id,business_id,parent_id,name,description,image_url,sort_order,is_active,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
         .run(id, context.business.id, parentId, name, description, cleanText(req.body?.image_url || req.body?.imageUrl, 500), Math.max(0, Math.trunc(Number(req.body?.sort_order) || 0)), 1, now, now);
     });
@@ -79,12 +82,18 @@ export const updateCategory = async (req, res, _next, db) => {
       `).get(current.id, context.business.id, context.business.id, parentId);
       if (cycle) throw makeProductError(400, 'CATEGORY_HIERARCHY_INVALID', 'This parent would create a circular category hierarchy.');
     }
-    const duplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE AND id <> ? AND is_archived = 0').get(context.business.id, name, current.id);
-    if (duplicate) throw makeProductError(409, 'DUPLICATE_CATEGORY', 'A category with this name already exists.');
     const now = nowIso();
-    await db.prepare('UPDATE product_categories SET name=?,parent_id=?,description=?,image_url=?,sort_order=?,updated_at=? WHERE id=? AND business_id=?')
-      .run(name, parentId, description, req.body?.image_url ?? req.body?.imageUrl ?? current.imageUrl, Math.max(0, Math.trunc(Number(req.body?.sort_order ?? current.sortOrder) || 0)), now, current.id, context.business.id);
-    await db.prepare('UPDATE products SET category=? WHERE category_id=? AND business_id=?').run(name, current.id, context.business.id);
+    await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'category-names');
+      const duplicate = await db.prepare('SELECT id,is_archived AS isArchived FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND id <> ?').get(context.business.id, name, current.id);
+      if (duplicate) {
+        if (Number(duplicate.isArchived)) throw makeProductError(409, 'CATEGORY_ARCHIVED', 'A matching archived category exists. Restore it before renaming this category.');
+        throw makeProductError(409, 'DUPLICATE_CATEGORY', 'A category with this name already exists.');
+      }
+      await db.prepare('UPDATE product_categories SET name=?,parent_id=?,description=?,image_url=?,sort_order=?,updated_at=? WHERE id=? AND business_id=?')
+        .run(name, parentId, description, req.body?.image_url ?? req.body?.imageUrl ?? current.imageUrl, Math.max(0, Math.trunc(Number(req.body?.sort_order ?? current.sortOrder) || 0)), now, current.id, context.business.id);
+      await db.prepare('UPDATE products SET category=? WHERE category_id=? AND business_id=?').run(name, current.id, context.business.id);
+    });
     return res.json({ success: true, data: { id: current.id, name, parentId } });
   } catch (error) { return sendProductError(res, error); }
 };
@@ -110,11 +119,14 @@ export const restoreCategory = async (req, res, _next, db) => {
     if (!context) return res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business profile not found.' });
     const row = await db.prepare('SELECT id,name FROM product_categories WHERE id = ? AND business_id = ? AND is_archived = 1').get(req.params.id, context.business.id);
     if (!row) return res.status(404).json({ success: false, code: 'CATEGORY_NOT_FOUND', error: 'Archived category not found.' });
-    const duplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE AND is_archived = 0').get(context.business.id, row.name);
-    if (duplicate) throw makeProductError(409, 'DUPLICATE_CATEGORY', 'An active category with this name already exists.');
-    const count = await db.prepare('SELECT COUNT(*) AS total FROM product_categories WHERE business_id=? AND is_archived=0').get(context.business.id);
-    if (Number(count?.total || 0) >= context.plan.productCategoryLimit) throw makeProductError(403, 'CATEGORY_LIMIT_REACHED', `Your ${context.plan.name} plan allows ${context.plan.productCategoryLimit} categories.`, { show_upgrade_modal: true });
-    await db.prepare('UPDATE product_categories SET is_archived=0,is_active=1,updated_at=? WHERE id=? AND business_id=?').run(nowIso(), row.id, context.business.id);
+    await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'category-names');
+      const duplicate = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND is_archived = 0').get(context.business.id, row.name);
+      if (duplicate) throw makeProductError(409, 'DUPLICATE_CATEGORY', 'An active category with this name already exists.');
+      const count = await db.prepare('SELECT COUNT(*) AS total FROM product_categories WHERE business_id=? AND is_archived=0').get(context.business.id);
+      if (Number(count?.total || 0) >= context.plan.productCategoryLimit) throw makeProductError(403, 'CATEGORY_LIMIT_REACHED', `Your ${context.plan.name} plan allows ${context.plan.productCategoryLimit} categories.`, { show_upgrade_modal: true });
+      await db.prepare('UPDATE product_categories SET is_archived=0,is_active=1,updated_at=? WHERE id=? AND business_id=?').run(nowIso(), row.id, context.business.id);
+    });
     return res.json({ success: true, data: { id: row.id, name: row.name } });
   } catch (error) { return sendProductError(res, error); }
 };

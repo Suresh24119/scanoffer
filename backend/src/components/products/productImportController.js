@@ -11,6 +11,7 @@ import {
   sendProductError,
   withImmediateTransaction,
 } from './productHelpers.js';
+import { lockBusinessNamespace } from '../../utils/databaseLocks.js';
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 2000;
@@ -165,10 +166,18 @@ async function validateExistingSkus(db, businessId, rows) {
   const skus = [...new Set(rows.filter((row) => row.product.sku).map((row) => row.product.sku))];
   if (!skus.length) return;
   const placeholders = skus.map(() => '?').join(',');
-  const existing = await db.prepare(`SELECT sku FROM products WHERE business_id=? AND is_archived=0 AND sku IN (${placeholders}) COLLATE NOCASE`).all(businessId, ...skus);
-  const existingSkus = new Set(existing.map((row) => String(row.sku).toUpperCase()));
+  const normalizedSkus = skus.map((sku) => sku.toLowerCase());
+  const existing = await db.prepare(`
+    SELECT sku FROM (
+      SELECT LOWER(sku) AS sku FROM products WHERE business_id=? AND is_archived=0
+      UNION
+      SELECT LOWER(v.sku) AS sku FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.business_id=? AND p.is_archived=0 AND v.is_active=1
+    ) AS existing_skus
+    WHERE sku IN (${placeholders})
+  `).all(businessId, businessId, ...normalizedSkus);
+  const existingSkus = new Set(existing.map((row) => String(row.sku).toLowerCase()));
   for (const row of rows) {
-    if (existingSkus.has(row.product.sku)) row.errors.push({ field: 'sku', code: 'SKU_EXISTS', message: 'This SKU already exists in your catalogue.' });
+    if (existingSkus.has(row.product.sku.toLowerCase())) row.errors.push({ field: 'sku', code: 'SKU_EXISTS', message: 'This SKU already exists in your catalogue.' });
   }
 }
 
@@ -250,6 +259,8 @@ export const confirmImport = async (req, res, _next, db) => {
       if (job.status === 'completed') { imported = Number(job.valid_rows || 0); return; }
       if (job.status !== 'preview') throw makeProductError(409, 'IMPORT_ALREADY_PROCESSING', 'This import is already being processed. Refresh the import status.');
       const rows = JSON.parse(job.preview_json || '[]');
+      await lockBusinessNamespace(db, context.business.id, 'catalogue-identifiers');
+      await lockBusinessNamespace(db, context.business.id, 'category-names');
       const activeCount = await db.prepare('SELECT COUNT(*) AS total FROM products WHERE business_id=? AND is_archived=0').get(context.business.id);
       let slots = Math.max(0, Number(context.plan.productLimit) - Number(activeCount?.total || 0));
       const now = nowIso();
@@ -257,9 +268,14 @@ export const confirmImport = async (req, res, _next, db) => {
       for (const row of rows) {
         if (row.errors?.length || slots <= 0) { skipped += 1; continue; }
         const product = row.product;
-        const duplicate = await db.prepare('SELECT id FROM products WHERE business_id=? AND sku=? COLLATE NOCASE AND is_archived=0').get(context.business.id, product.sku);
+        const duplicate = await db.prepare(`
+          SELECT id FROM products WHERE business_id=? AND LOWER(sku)=LOWER(?) AND is_archived=0
+          UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id=v.product_id
+            WHERE p.business_id=? AND p.is_archived=0 AND v.is_active=1 AND LOWER(v.sku)=LOWER(?)
+          LIMIT 1
+        `).get(context.business.id, product.sku, context.business.id, product.sku);
         if (duplicate) { skipped += 1; continue; }
-        let category = await db.prepare('SELECT id,name FROM product_categories WHERE business_id=? AND name=? COLLATE NOCASE AND is_archived=0').get(context.business.id, product.category);
+        let category = await db.prepare('SELECT id,name FROM product_categories WHERE business_id=? AND LOWER(name)=LOWER(?) AND is_archived=0').get(context.business.id, product.category);
         if (!category) {
           const categoryCount = await db.prepare('SELECT COUNT(*) AS total FROM product_categories WHERE business_id=? AND is_archived=0').get(context.business.id);
           if (Number(categoryCount?.total || 0) >= context.plan.productCategoryLimit) { skipped += 1; continue; }

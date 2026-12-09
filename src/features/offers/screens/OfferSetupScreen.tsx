@@ -148,7 +148,7 @@ export default function OfferSetupScreen() {
     discountType === 'percentage'
       ? `${discountValue || '0'}% OFF`
       : discountType === 'fixed'
-        ? `â‚¹${discountValue || '0'} OFF`
+        ? `₹${discountValue || '0'} OFF`
         : discountType === 'bogo'
           ? 'BUY 1 GET 1'
           : title.trim() || 'SPECIAL OFFER';
@@ -375,7 +375,7 @@ export default function OfferSetupScreen() {
             {discountType === 'percentage' || discountType === 'fixed' ? (
               <View style={[styles.inputGroup, { flex: 1 }]}>
                 <Text style={styles.label}>
-                  {discountType === 'percentage' ? 'Discount (%)' : 'Discount (â‚¹)'}
+                  {discountType === 'percentage' ? 'Discount (%)' : 'Discount (₹)'}
                 </Text>
                 <TextInput
                   keyboardType="numeric"
@@ -389,7 +389,7 @@ export default function OfferSetupScreen() {
             ) : null}
 
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.label}>Min. Purchase (â‚¹)</Text>
+              <Text style={styles.label}>Min. Purchase (₹)</Text>
               <TextInput
                 keyboardType="numeric"
                 value={minimumPurchase}
@@ -403,7 +403,7 @@ export default function OfferSetupScreen() {
 
           <View style={styles.twoCol}>
             <View style={[styles.inputGroup, { flex: 1 }]}>
-              <Text style={styles.label}>Max Discount (â‚¹)</Text>
+              <Text style={styles.label}>Max Discount (₹)</Text>
               <TextInput
                 keyboardType="numeric"
                 value={maximumDiscount}
@@ -573,7 +573,7 @@ export default function OfferSetupScreen() {
             <AppButton
               disabled={saving}
               label={saving ? 'Saving...' : 'Publish Offer'}
-              trailing="â†’"
+              trailing="→"
               onPress={() => { void handleSave('publish'); }}
             />
           </View>

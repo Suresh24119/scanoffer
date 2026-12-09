@@ -39,6 +39,7 @@ import type {
 import type { LoyaltyRewardClaimVerificationData } from '@/types/loyalty';
 import { AppButton } from '@/shared/components/app-button';
 import { router } from '@/shared/utils/navigation';
+import { extractErrorMessage } from '@/shared/utils/normalize';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const SCAN_BOX_SIZE = Math.min(SCREEN_WIDTH * 0.72, 260);
@@ -73,6 +74,7 @@ export default function ScanQrScreen() {
   const [showHistory, setShowHistory] = useState(false);
   const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   useEffect(() => {
     if (!isFocused) {
@@ -178,13 +180,21 @@ export default function ScanQrScreen() {
 
   const handleCopy = async () => {
     if (!scannedData) return;
-    await Clipboard.setStringAsync(scannedData);
-    Toast.show({ type: 'success', text1: 'Copied', text2: 'QR content copied to clipboard.' });
+    try {
+      await Clipboard.setStringAsync(scannedData);
+      Toast.show({ type: 'success', text1: 'Copied', text2: 'QR content copied to clipboard.' });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Copy Failed', text2: 'Could not copy QR content to the clipboard.' });
+    }
   };
 
   const handleShare = async () => {
     if (!scannedData) return;
-    await Share.share({ message: scannedData });
+    try {
+      await Share.share({ message: scannedData });
+    } catch {
+      Toast.show({ type: 'error', text1: 'Share Failed', text2: 'Could not share this QR content.' });
+    }
   };
 
   const handleRedeemConfirm = async () => {
@@ -232,13 +242,35 @@ export default function ScanQrScreen() {
   const openHistoryModal = async () => {
     setShowHistory(true);
     setLoadingHistory(true);
+    setHistoryError('');
     try {
       const res = await getScanHistory();
       setHistoryItems(res.data.items || []);
-    } catch {
+    } catch (error) {
       setHistoryItems([]);
+      setHistoryError(extractErrorMessage(error, 'Could not load scan history.'));
     } finally {
       setLoadingHistory(false);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    try {
+      await clearScanHistory();
+      setHistoryItems([]);
+      setHistoryError('');
+      Toast.show({ type: 'success', text1: 'History Cleared' });
+    } catch (error) {
+      Toast.show({ type: 'error', text1: 'Could Not Clear History', text2: extractErrorMessage(error, 'Please try again.') });
+    }
+  };
+
+  const handleDeleteHistoryItem = async (id: string) => {
+    try {
+      await deleteScanHistoryItem(id);
+      setHistoryItems((previous) => previous.filter((item) => item.id !== id));
+    } catch (error) {
+      Toast.show({ type: 'error', text1: 'Could Not Remove Scan', text2: extractErrorMessage(error, 'Please try again.') });
     }
   };
 
@@ -255,7 +287,7 @@ export default function ScanQrScreen() {
         {resolving ? (
           <View style={styles.centerCard}>
             <ActivityIndicator size="large" color="#111827" />
-            <Text style={styles.cardSub}>Resolving QR contentâ€¦</Text>
+            <Text style={styles.cardSub}>Resolving QR content…</Text>
           </View>
         ) : (
           <View style={styles.resultCard}>
@@ -293,14 +325,14 @@ export default function ScanQrScreen() {
             {resolved?.qr_type === 'coupon' && couponInfo ? (
               <View style={styles.couponBox}>
                 <Text style={styles.couponStatus}>
-                  Status: {couponInfo.status.toUpperCase()} Â· {couponInfo.discount_value}
+                  Status: {couponInfo.status.toUpperCase()} · {couponInfo.discount_value}
                   {couponInfo.discount_type === 'percentage' ? '% OFF' : ' FLAT OFF'}
                 </Text>
                 <Text style={styles.cardSub}>Used {couponInfo.used_count} / {couponInfo.usage_limit}</Text>
                 {redemptionReceipt ? (
                   <View style={styles.receiptBox}>
-                    <Text style={styles.receiptTitle}>âœ“ Coupon Redeemed ({redemptionReceipt.code})</Text>
-                    <Text style={styles.cardSub}>Discount: â‚¹{redemptionReceipt.discount} Â· Final: â‚¹{redemptionReceipt.finalAmount}</Text>
+                    <Text style={styles.receiptTitle}>✓ Coupon Redeemed ({redemptionReceipt.code})</Text>
+                    <Text style={styles.cardSub}>Discount: ₹{redemptionReceipt.discount} · Final: ₹{redemptionReceipt.finalAmount}</Text>
                   </View>
                 ) : couponInfo.can_redeem ? (
                   <AppButton label="Redeem Coupon" onPress={() => setShowRedeemModal(true)} />
@@ -366,10 +398,10 @@ export default function ScanQrScreen() {
                 value={orderAmount}
                 onChangeText={setOrderAmount}
                 keyboardType="numeric"
-                placeholder="Order Amount (â‚¹)"
+                placeholder="Order Amount (₹)"
                 style={styles.input}
               />
-              <AppButton disabled={redeeming} label={redeeming ? 'Redeemingâ€¦' : 'Confirm Redemption'} onPress={() => { void handleRedeemConfirm(); }} />
+              <AppButton disabled={redeeming} label={redeeming ? 'Redeeming…' : 'Confirm Redemption'} onPress={() => { void handleRedeemConfirm(); }} />
               <Pressable onPress={() => setShowRedeemModal(false)} style={styles.cancelLink}><Text style={styles.outlineBtnText}>Cancel</Text></Pressable>
             </View>
           </View>
@@ -410,7 +442,7 @@ export default function ScanQrScreen() {
             }}
           />
           <Pressable accessibilityRole="button" disabled={scanningGallery} onPress={() => { void handlePickFromGallery(); }} style={styles.galleryFallback}>
-            <Text style={styles.galleryFallbackText}>{scanningGallery ? 'Scanning imageâ€¦' : 'Scan from Gallery'}</Text>
+            <Text style={styles.galleryFallbackText}>{scanningGallery ? 'Scanning image…' : 'Scan from Gallery'}</Text>
           </Pressable>
         </View>
       ) : (
@@ -427,7 +459,7 @@ export default function ScanQrScreen() {
               <Text style={[styles.controlText, torch && styles.controlTextActive]}>{torch ? 'Flash On' : 'Flash Off'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={scanningGallery} onPress={() => { void handlePickFromGallery(); }} style={styles.controlBtn}>
-              <Text style={styles.controlText}>{scanningGallery ? 'Scanningâ€¦' : 'Gallery'}</Text>
+              <Text style={styles.controlText}>{scanningGallery ? 'Scanning…' : 'Gallery'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" onPress={() => setFacing((f) => (f === 'back' ? 'front' : 'back'))} style={styles.controlBtn}>
               <Text style={styles.controlText}>Flip</Text>
@@ -442,13 +474,20 @@ export default function ScanQrScreen() {
             <View style={styles.resultHeader}>
               <Text style={styles.cardTitle}>Scan History</Text>
               {historyItems.length > 0 ? (
-                <Pressable onPress={async () => { await clearScanHistory(); setHistoryItems([]); }}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear all scan history" onPress={() => { void handleClearHistory(); }} style={styles.historyAction}>
                   <Text style={styles.errorText}>Clear All</Text>
                 </Pressable>
               ) : null}
             </View>
             {loadingHistory ? (
               <ActivityIndicator color="#111827" />
+            ) : historyError ? (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.errorText}>{historyError}</Text>
+                <Pressable accessibilityRole="button" onPress={() => { void openHistoryModal(); }} style={styles.historyAction}>
+                  <Text style={styles.historyTitle}>Try again</Text>
+                </Pressable>
+              </View>
             ) : historyItems.length === 0 ? (
               <Text style={styles.cardSub}>No scans recorded yet.</Text>
             ) : (
@@ -459,9 +498,9 @@ export default function ScanQrScreen() {
                   <View style={styles.historyRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.historyTitle}>{item.label || item.publicId || item.qrType}</Text>
-                      <Text style={styles.cardSub}>{item.qrType} Â· {item.source} Â· {new Date(item.scannedAt).toLocaleString()}</Text>
+                      <Text style={styles.cardSub}>{item.qrType} · {item.source} · {new Date(item.scannedAt).toLocaleString()}</Text>
                     </View>
-                    <Pressable onPress={async () => { await deleteScanHistoryItem(item.id); setHistoryItems((prev) => prev.filter((x) => x.id !== item.id)); }}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${item.label || item.qrType} from scan history`} onPress={() => { void handleDeleteHistoryItem(item.id); }} style={styles.historyAction}>
                       <Text style={styles.errorText}>Remove</Text>
                     </Pressable>
                   </View>
@@ -522,4 +561,5 @@ const styles = StyleSheet.create({
   cancelLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
   historyTitle: { color: '#111827', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 13 },
+  historyAction: { minHeight: 48, minWidth: 48, justifyContent: 'center', paddingHorizontal: 8 },
 });

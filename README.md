@@ -2,7 +2,7 @@
 
 A mobile-first React Native app with a Node.js API and a local SQLite development database.
 
-Built with Expo SDK 58, Expo Router, Reanimated, Plus Jakarta Sans, Express 5, and a database adapter that uses SQLite by default or PostgreSQL when `DATABASE_URL` is configured.
+Built with Expo SDK 58, React Navigation, Reanimated, Plus Jakarta Sans, Express 5, and a database adapter that uses SQLite by default or PostgreSQL when `DATABASE_URL` is configured.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ Copy `backend/.env.example` to `backend/.env`. Set `JWT_SECRET` to a private ran
 
 For production admin setup, also set a separate random `ADMIN_SETUP_TOKEN` before creating the first admin account. Keep it server-side and out of app configuration. The setup endpoint rejects requests without it in production.
 
-To use public QR and uploaded media links from another device, set `PUBLIC_QR_BASE_URL` in `backend/.env` to the reachable API origin plus `/q` (for example, your computer's LAN address during local device testing). Set the same reachable API origin in the app's `EXPO_PUBLIC_API_URL`. Paid checkout also needs server-only `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`; keep these out of app configuration.
+Development QR links and uploaded-media URLs derive their host from the API request. In production, set `PUBLIC_QR_BASE_URL` in `backend/.env` to the externally reachable HTTPS `/q` URL. Set the reachable API origin in the app's `EXPO_PUBLIC_API_URL`. Paid checkout also needs server-only `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`; keep these out of app configuration.
 
 In PowerShell, copy the sample file with:
 
@@ -24,10 +24,10 @@ In PowerShell, copy the sample file with:
 
 Generate a secret with `node -p "require('node:crypto').randomBytes(48).toString('base64url')"` and paste it into `backend/.env` as `JWT_SECRET`.
 
-From the project root:
+From the project root, the supported-install commands select the newest compatible Node on PATH:
 
-    npm install
-    npm --prefix backend install
+    npm run install:supported
+    npm run install:backend:supported
     npm run api
 
 The API listens on port 4000. Verify it at `http://localhost:4000/api/health`.
@@ -38,7 +38,9 @@ In a second terminal, start Expo:
 
     npm start
 
-The React Native app uses `http://localhost:4000/api` for iOS simulators and web and `http://10.0.2.2:4000/api` for the Android emulator when no API URL is configured. For a physical phone, set `EXPO_PUBLIC_API_URL` in a root `.env.local` file to your computer's LAN API URL and set `PUBLIC_QR_BASE_URL` in `backend/.env` to the matching public QR URL, then restart Expo and the API. Allow port 4000 through the computer's local firewall. If using Expo Web from another LAN address, add that web origin to `CORS_ORIGIN` in `backend/.env`.
+The `start`, `api`, `android`, `ios`, `web`, `lint`, and `typecheck` scripts also select a supported Node runtime automatically. Direct `node --version` may still show an older system Node outside these project commands.
+
+The app uses `http://localhost:4000/api` for iOS simulators and web and `http://10.0.2.2:4000/api` for the Android emulator when no API URL is configured. For a physical phone, set `EXPO_PUBLIC_API_URL` in a root `.env.local` file to your computer's LAN API URL and restart Expo. In development, public QR links derive their host from the API request. Production must set `PUBLIC_QR_BASE_URL` to the externally reachable HTTPS `/q` URL. Allow port 4000 through the computer's local firewall. If using Expo Web from another LAN address, add that web origin to `CORS_ORIGIN` in `backend/.env`.
 
 ## Account flows and API
 
@@ -46,8 +48,8 @@ Signup collects account and business details, sends an email verification code, 
 
 Endpoints:
 
-- `POST /api/auth/register` — create user and business profile
-- `POST /api/auth/login` — sign in with phone and password
+- `POST /api/auth/signup-request`, `/send-otp`, and `/verify-otp` — request signup, deliver/verify email OTP, and create the user and business profile only after OTP verification
+- `POST /api/auth/login` — sign in with email or phone and password
 - `GET /api/dashboard` — return the signed-in user's profile, database-backed counts, weekly scans, and recent QR codes
 - `GET /api/customer/enquiries?q=&page=&limit=` — return this merchant's searchable, paginated public catalogue enquiries; requires a bearer token
 - `POST /api/customer/enquiries` — store an enquiry submitted from a published public catalogue page; rate limited and input validated
@@ -65,18 +67,20 @@ Archived QRs keep their permanent public URL and remain included in the QR quota
 
 ## Project layout
 
-- `src/app/` — Expo Router file-based routes and app bootstrap
+- `App.tsx` and `src/navigation/AppNavigator.tsx` — app bootstrap and React Navigation stacks/tabs
+- `src/shared/utils/navigation.ts` — internal path-to-screen navigation mapping
 - `src/features/` — auth, QR editor, dashboard, customer enquiries, offer, and subscription screens
 - `src/services/api/` — typed app-to-API clients
 - `src/services/auth/session.ts` — secure mobile session-token storage
 - `backend/src/` — Express API, authentication, and SQLite/PostgreSQL database adapter
+- `super-admin-web/src/` — platform administration website
 - `AGENTS.md` — project guidance for React Native and backend contributors
 - `DESIGN.md` and `stitch_scanoffer_dynamic_qr_app/` — product requirements and selected visual references
 
 ## Documentation
 
 - [Expo SDK 58 reference](https://docs.expo.dev/versions/v58.0.0/)
-- [Expo Router](https://docs.expo.dev/versions/v58.0.0/sdk/router/)
+- Mobile route mapping: `src/navigation/AppNavigator.tsx` and `src/shared/utils/navigation.ts`
 - [Expo SecureStore](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
 - [Expo Print](https://docs.expo.dev/versions/v58.0.0/sdk/print/)
 - [Express 5 routing](https://expressjs.com/en/5x/guide/routing/)

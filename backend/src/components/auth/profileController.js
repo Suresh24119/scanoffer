@@ -22,13 +22,16 @@ export const updateProfile = async (req, res, _next, db) => {
   if (!user) return res.status(401).json({ error: 'Account not found.' });
 
   const fullName = cleanString(req.body?.fullName || req.body?.full_name, 100) || user.full_name;
-  const email = cleanString(req.body?.email, 254).toLowerCase() || user.email;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+  const requestedEmail = cleanString(req.body?.email, 254).toLowerCase();
+  if (requestedEmail && requestedEmail !== String(user.email || '').toLowerCase()) {
+    return res.status(409).json({
+      success: false,
+      code: 'EMAIL_CHANGE_REQUIRES_VERIFICATION',
+      error: 'Email changes are unavailable until a verification flow is configured.',
+    });
   }
 
-  await db.prepare('UPDATE users SET full_name = ?, email = ? WHERE id = ?')
-    .run(fullName, email, user.id);
+  await db.prepare('UPDATE users SET full_name = ? WHERE id = ?').run(fullName, user.id);
 
   const updated = await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   return res.json({

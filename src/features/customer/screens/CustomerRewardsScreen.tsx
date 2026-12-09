@@ -131,7 +131,7 @@ export default function CustomerRewardsScreen() {
         </ScrollView>
       ) : walletQuery.isLoading ? (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
-          <View style={styles.loadingCard}><ActivityIndicator size="large" color="#365314" /><Text style={styles.body}>Loading your rewardsâ€¦</Text></View>
+          <View style={styles.loadingCard}><ActivityIndicator size="large" color="#365314" /><Text style={styles.body}>Loading your rewards…</Text></View>
           <View style={styles.skeletonCard}><View style={styles.skeletonLine} /><View style={[styles.skeletonLine, styles.skeletonShort]} /><View style={styles.skeletonBlock} /></View>
         </ScrollView>
       ) : walletQuery.isError || !wallet ? (
@@ -156,7 +156,7 @@ export default function CustomerRewardsScreen() {
           <View style={styles.walletHero}>
             <Text style={styles.eyebrow}>YOUR LOYALTY CARD</Text>
             <Text accessibilityRole="header" style={styles.title}>{wallet.businessName}</Text>
-            <Text style={styles.heroSub}>{wallet.programName} Â· {wallet.membership.membershipLevel.toUpperCase()} MEMBER</Text>
+            <Text style={styles.heroSub}>{wallet.programName} · {wallet.membership.membershipLevel.toUpperCase()} MEMBER</Text>
             <Text style={styles.pointsValue}>{wallet.membership.availablePoints.toLocaleString('en-IN')}</Text>
             <Text style={styles.pointsLabel}>POINTS AVAILABLE</Text>
             <View style={styles.cardFooter}>
@@ -200,9 +200,9 @@ export default function CustomerRewardsScreen() {
               </View>
               {coupon.description ? <Text style={styles.body}>{coupon.description}</Text> : null}
               <Text style={styles.couponTerms}>
-                {coupon.minimumPurchase > 0 ? `Minimum purchase â‚¹${coupon.minimumPurchase.toLocaleString('en-IN')}` : 'No minimum purchase'}
-                {coupon.maximumDiscount > 0 ? ` Â· Max discount â‚¹${coupon.maximumDiscount.toLocaleString('en-IN')}` : ''}
-                {coupon.expiresAt ? ` Â· Expires ${formatDate(coupon.expiresAt)}` : ''}
+                {coupon.minimumPurchase > 0 ? `Minimum purchase ₹${coupon.minimumPurchase.toLocaleString('en-IN')}` : 'No minimum purchase'}
+                {coupon.maximumDiscount > 0 ? ` · Max discount ₹${coupon.maximumDiscount.toLocaleString('en-IN')}` : ''}
+                {coupon.expiresAt ? ` · Expires ${formatDate(coupon.expiresAt)}` : ''}
               </Text>
               {coupon.terms ? <Text style={styles.couponTerms}>{coupon.terms}</Text> : null}
               <Pressable
@@ -210,7 +210,7 @@ export default function CustomerRewardsScreen() {
                 disabled={claimingCouponId === coupon.id}
                 onPress={() => void saveCoupon(coupon)}
                 style={({ pressed }) => [styles.saveCouponButton, pressed && styles.pressed, claimingCouponId === coupon.id && styles.disabledButton]}>
-                <Text style={styles.saveCouponText}>{claimingCouponId === coupon.id ? 'Savingâ€¦' : 'Save coupon'}</Text>
+                <Text style={styles.saveCouponText}>{claimingCouponId === coupon.id ? 'Saving…' : 'Save coupon'}</Text>
               </Pressable>
             </View>
           ))}
@@ -234,9 +234,9 @@ export default function CustomerRewardsScreen() {
                     </View>
                     {coupon.description ? <Text style={styles.body}>{coupon.description}</Text> : null}
                     <Text style={styles.couponTerms}>
-                      {coupon.minimumPurchase > 0 ? `Minimum purchase â‚¹${coupon.minimumPurchase.toLocaleString('en-IN')}` : 'No minimum purchase'}
-                      {coupon.maximumDiscount > 0 ? ` Â· Max discount â‚¹${coupon.maximumDiscount.toLocaleString('en-IN')}` : ''}
-                      {coupon.expiresAt ? ` Â· Expires ${formatDate(coupon.expiresAt)}` : ''}
+                      {coupon.minimumPurchase > 0 ? `Minimum purchase ₹${coupon.minimumPurchase.toLocaleString('en-IN')}` : 'No minimum purchase'}
+                      {coupon.maximumDiscount > 0 ? ` · Max discount ₹${coupon.maximumDiscount.toLocaleString('en-IN')}` : ''}
+                      {coupon.expiresAt ? ` · Expires ${formatDate(coupon.expiresAt)}` : ''}
                     </Text>
                     {coupon.terms ? <Text style={styles.couponTerms}>{coupon.terms}</Text> : null}
                     {isClaimed ? (
@@ -246,12 +246,12 @@ export default function CustomerRewardsScreen() {
                           <Text style={styles.qrClaimTitle}>Show this QR at checkout</Text>
                           <Text style={styles.qrClaimBody}>Only the latest QR works. Creating another replaces the previous one.</Text>
                           <Pressable accessibilityRole="button" disabled={issuingClaimId === coupon.claimId} onPress={() => void showCouponQr(coupon.claimId)} style={styles.refreshQrButton}>
-                            <Text style={styles.refreshQrText}>{issuingClaimId === coupon.claimId ? 'Creatingâ€¦' : 'Create a fresh QR'}</Text>
+                            <Text style={styles.refreshQrText}>{issuingClaimId === coupon.claimId ? 'Creating…' : 'Create a fresh QR'}</Text>
                           </Pressable>
                         </View>
                       ) : (
                         <Pressable accessibilityRole="button" disabled={issuingClaimId === coupon.claimId} onPress={() => void showCouponQr(coupon.claimId)} style={({ pressed }) => [styles.saveCouponButton, pressed && styles.pressed]}>
-                          <Text style={styles.saveCouponText}>{issuingClaimId === coupon.claimId ? 'Creating QRâ€¦' : 'Show redeem QR'}</Text>
+                          <Text style={styles.saveCouponText}>{issuingClaimId === coupon.claimId ? 'Creating QR…' : 'Show redeem QR'}</Text>
                         </Pressable>
                       )
                     ) : null}
@@ -284,7 +284,7 @@ export default function CustomerRewardsScreen() {
                     <Text style={styles.activityTitle}>{item.rewardName}</Text>
                     <Text style={styles.activityDate}>{formatDate(item.createdAt)}</Text>
                   </View>
-                  <Text style={styles.activityPoints}>âˆ’{item.pointsUsed} pts</Text>
+                  <Text style={styles.activityPoints}>−{item.pointsUsed} pts</Text>
                 </View>
               ))}
             </>
@@ -362,7 +362,7 @@ function formatDate(value: string) {
 function formatCouponDiscount(coupon: CustomerCoupon) {
   return coupon.discountType === 'percentage'
     ? `${coupon.discountValue}% OFF`
-    : `â‚¹${Number(coupon.discountValue).toLocaleString('en-IN')} OFF`;
+    : `₹${Number(coupon.discountValue).toLocaleString('en-IN')} OFF`;
 }
 
 const styles = StyleSheet.create({

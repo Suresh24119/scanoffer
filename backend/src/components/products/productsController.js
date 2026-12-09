@@ -13,6 +13,7 @@ import {
   validateUploads,
   withImmediateTransaction,
 } from './productHelpers.js';
+import { lockBusinessNamespace } from '../../utils/databaseLocks.js';
 
 const PRODUCT_SELECT = `
   SELECT p.id, p.business_id AS businessId, p.name, p.sku, p.barcode,
@@ -91,19 +92,25 @@ async function findCategory(db, businessId, categoryId, fallbackName = 'General'
     return row;
   }
   const name = cleanText(fallbackName, 150) || 'General';
-  let row = await db.prepare('SELECT id, name FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE AND is_archived = 0')
+  let row = await db.prepare('SELECT id, name FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND is_archived = 0')
     .get(businessId, name);
   if (!row) {
-    const archived = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE AND is_archived = 1')
-      .get(businessId, name);
-    if (archived) throw makeProductError(409, 'CATEGORY_ARCHIVED', 'A matching archived category exists. Restore it before creating another.');
-    const categoryCount = await db.prepare('SELECT COUNT(*) AS total FROM product_categories WHERE business_id=? AND is_archived=0').get(businessId);
-    if (Number(categoryCount?.total || 0) >= categoryLimit) throw makeProductError(403, 'CATEGORY_LIMIT_REACHED', 'Your plan has reached its product category limit.', { show_upgrade_modal: true });
-    const id = newId();
-    const now = nowIso();
-    await db.prepare(`INSERT INTO product_categories (id, business_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(id, businessId, name, now, now);
-    row = { id, name };
+    await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, businessId, 'category-names');
+      row = await db.prepare('SELECT id, name FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND is_archived = 0')
+        .get(businessId, name);
+      if (row) return;
+      const archived = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?) AND is_archived = 1')
+        .get(businessId, name);
+      if (archived) throw makeProductError(409, 'CATEGORY_ARCHIVED', 'A matching archived category exists. Restore it before creating another.');
+      const categoryCount = await db.prepare('SELECT COUNT(*) AS total FROM product_categories WHERE business_id=? AND is_archived=0').get(businessId);
+      if (Number(categoryCount?.total || 0) >= categoryLimit) throw makeProductError(403, 'CATEGORY_LIMIT_REACHED', 'Your plan has reached its product category limit.', { show_upgrade_modal: true });
+      const id = newId();
+      const now = nowIso();
+      await db.prepare(`INSERT INTO product_categories (id, business_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(id, businessId, name, now, now);
+      row = { id, name };
+    });
   }
   return row;
 }
@@ -268,12 +275,19 @@ export const createProduct = async (req, res, _next, db) => {
     const imageUrl = uploads[0]?.url || '';
 
     await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'catalogue-identifiers');
       const latestCount = await db.prepare('SELECT COUNT(*) AS total FROM products WHERE business_id=? AND is_archived=0').get(context.business.id);
       if (Number(latestCount?.total || 0) >= context.plan.productLimit) throw makeProductError(403, 'PRODUCT_LIMIT_REACHED', `Your ${context.plan.name} plan allows ${context.plan.productLimit} products.`, { show_upgrade_modal: true });
-      if (await db.prepare('SELECT id FROM products WHERE business_id = ? AND sku = ? COLLATE NOCASE AND is_archived = 0').get(context.business.id, sku)) {
+      const duplicateSku = await db.prepare(`
+        SELECT id FROM products WHERE business_id = ? AND LOWER(sku) = LOWER(?) AND is_archived = 0
+        UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id
+          WHERE p.business_id = ? AND p.is_archived = 0 AND v.is_active = 1 AND LOWER(v.sku) = LOWER(?)
+        LIMIT 1
+      `).get(context.business.id, sku, context.business.id, sku);
+      if (duplicateSku) {
         throw makeProductError(409, 'DUPLICATE_SKU', 'A product with this SKU already exists.');
       }
-      if (barcode && await db.prepare('SELECT id FROM products WHERE business_id = ? AND barcode = ? COLLATE NOCASE AND is_archived = 0').get(context.business.id, barcode)) {
+      if (barcode && await db.prepare('SELECT id FROM products WHERE business_id = ? AND LOWER(barcode) = LOWER(?) AND is_archived = 0').get(context.business.id, barcode)) {
         throw makeProductError(409, 'DUPLICATE_BARCODE', 'A product with this barcode already exists.');
       }
       await db.prepare(`
@@ -357,10 +371,20 @@ export const updateProduct = async (req, res, _next, db) => {
     const now = nowIso();
 
     await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'catalogue-identifiers');
       const latest = await db.prepare('SELECT version FROM products WHERE id = ? AND business_id = ?').get(current.id, context.business.id);
       if (Number(latest?.version) !== expectedVersion) throw makeProductError(409, 'PRODUCT_VERSION_CONFLICT', 'This product changed on another device. Refresh before saving.');
-      if (sku !== current.sku && await db.prepare('SELECT id FROM products WHERE business_id = ? AND sku = ? COLLATE NOCASE AND id <> ? AND is_archived = 0').get(context.business.id, sku, current.id)) {
-        throw makeProductError(409, 'DUPLICATE_SKU', 'A product with this SKU already exists.');
+      if (sku !== current.sku) {
+        const duplicateSku = await db.prepare(`
+          SELECT id FROM products WHERE business_id = ? AND LOWER(sku) = LOWER(?) AND id <> ? AND is_archived = 0
+          UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id
+            WHERE p.business_id = ? AND p.is_archived = 0 AND v.is_active = 1 AND LOWER(v.sku) = LOWER(?)
+          LIMIT 1
+        `).get(context.business.id, sku, current.id, context.business.id, sku);
+        if (duplicateSku) throw makeProductError(409, 'DUPLICATE_SKU', 'A product or variant with this SKU already exists.');
+      }
+      if (barcode && await db.prepare('SELECT id FROM products WHERE business_id = ? AND LOWER(barcode) = LOWER(?) AND id <> ? AND is_archived = 0').get(context.business.id, barcode, current.id)) {
+        throw makeProductError(409, 'DUPLICATE_BARCODE', 'A product with this barcode already exists.');
       }
       await db.prepare(`
         UPDATE products SET name=?,sku=?,barcode=?,description=?,brand=?,price=?,sale_price=?,mrp_minor=?,selling_price_minor=?,cost_price_minor=?,category=?,category_id=?,currency=?,unit=?,tax_rate=?,is_featured=?,status=?,is_available=?,version=version+1,updated_at=?
@@ -421,10 +445,32 @@ export const restoreProduct = async (req, res, _next, db) => {
   try {
     const context = await getMerchantContext(db, req.userId);
     if (!context) return res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business profile not found.' });
-    const result = await db.prepare(`UPDATE products SET is_archived=0, archived_at='', status='draft', is_available=0, version=version+1, updated_at=? WHERE id=? AND business_id=? AND is_archived=1`)
-      .run(nowIso(), req.params.id, context.business.id);
-    if (!result.changes) return res.status(404).json({ success: false, code: 'PRODUCT_NOT_FOUND', error: 'Archived product not found.' });
-    await addProductActivity(db, context.business.id, req.userId, 'product_restored', req.params.id);
+    await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'catalogue-identifiers');
+      const archivedProduct = await db.prepare(`
+        SELECT id, sku, barcode FROM products
+        WHERE id = ? AND business_id = ? AND is_archived = 1 ${db.isPostgres ? 'FOR UPDATE' : ''}
+      `).get(req.params.id, context.business.id);
+      if (!archivedProduct) throw makeProductError(404, 'PRODUCT_NOT_FOUND', 'Archived product not found.');
+      const activeCount = await db.prepare('SELECT COUNT(*) AS total FROM products WHERE business_id=? AND is_archived=0').get(context.business.id);
+      if (Number(activeCount?.total || 0) >= context.plan.productLimit) {
+        throw makeProductError(403, 'PRODUCT_LIMIT_REACHED', `Your ${context.plan.name} plan allows ${context.plan.productLimit} products.`, { show_upgrade_modal: true });
+      }
+      const duplicateSku = await db.prepare(`
+        SELECT id FROM products WHERE business_id=? AND LOWER(sku)=LOWER(?) AND is_archived=0
+        UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id=v.product_id
+          WHERE p.business_id=? AND p.is_archived=0 AND v.is_active=1 AND LOWER(v.sku)=LOWER(?)
+        LIMIT 1
+      `).get(context.business.id, archivedProduct.sku, context.business.id, archivedProduct.sku);
+      if (duplicateSku) throw makeProductError(409, 'DUPLICATE_SKU', 'A product or variant with this SKU already exists.');
+      if (archivedProduct.barcode) {
+        const duplicateBarcode = await db.prepare('SELECT id FROM products WHERE business_id=? AND LOWER(barcode)=LOWER(?) AND is_archived=0').get(context.business.id, archivedProduct.barcode);
+        if (duplicateBarcode) throw makeProductError(409, 'DUPLICATE_BARCODE', 'A product with this barcode already exists.');
+      }
+      await db.prepare(`UPDATE products SET is_archived=0, archived_at='', status='draft', is_available=0, version=version+1, updated_at=? WHERE id=? AND business_id=? AND is_archived=1`)
+        .run(nowIso(), archivedProduct.id, context.business.id);
+      await addProductActivity(db, context.business.id, req.userId, 'product_restored', archivedProduct.id);
+    });
     const row = await getProductRow(db, context.business.id, req.params.id);
     return res.json({ success: true, data: presentProduct(row) });
   } catch (error) { return sendProductError(res, error); }

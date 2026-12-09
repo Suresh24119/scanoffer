@@ -90,9 +90,12 @@ export default function SplashScreen() {
 
         <View style={styles.splashCard}>
           <Animated.View entering={reduceMotion ? undefined : ZoomIn.duration(520).springify()} style={styles.logoCard}>
-            <ScanOfferLogo size={112} />
+            <ScanOfferLogo
+              size={118}
+              foregroundColor="#FFFFFF"
+              backgroundColor="#003527"
+            />
             <Animated.View style={[styles.scanLine, scanLineStyle]} />
-            <View style={styles.logoCardAccent} />
           </Animated.View>
 
           <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(150).duration(380)} style={styles.brand}>
@@ -119,66 +122,59 @@ export default function SplashScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: QrColors.page },
+  safeArea: { flex: 1, backgroundColor: '#EAF5FF' },
   page: { flex: 1, paddingHorizontal: 20, paddingVertical: 14, justifyContent: 'center' },
   splashCard: {
     flex: 1,
     maxHeight: 790,
     borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
     overflow: 'hidden',
   },
   logoCard: {
-    width: 196,
-    height: 204,
-    borderRadius: 28,
-    backgroundColor: '#FFFFFF',
+    width: 176,
+    height: 176,
+    borderRadius: 36,
+    backgroundColor: '#003527',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    boxShadow: '0 16px 30px rgba(11, 28, 48, 0.12)',
+    boxShadow: '0 18px 34px rgba(0, 53, 39, 0.16)',
   },
   scanLine: {
     position: 'absolute',
-    width: 160,
+    width: 138,
     height: 3,
     borderRadius: 3,
     backgroundColor: QrColors.accent,
   },
-  logoCardAccent: {
-    position: 'absolute',
-    bottom: 0,
-    height: 8,
-    width: '100%',
-    backgroundColor: '#B0F0D6',
-  },
-  brand: { alignItems: 'center', marginTop: 36, gap: 6 },
+  brand: { alignItems: 'center', marginTop: 30, gap: 6 },
   brandName: {
-    color: QrColors.ink,
+    color: '#003527',
     fontFamily: 'PlusJakartaSans_700Bold',
     fontSize: 34,
     fontWeight: '700',
     letterSpacing: -0.8,
   },
   tagline: {
-    color: QrColors.muted,
+    color: '#4F7065',
     fontFamily: 'PlusJakartaSans_400Regular',
     fontSize: 16,
     textAlign: 'center',
   },
   loader: { position: 'absolute', bottom: 54, alignItems: 'center', gap: 11 },
   dots: { flexDirection: 'row', gap: 9 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#85B9AA' },
-  dotBright: { backgroundColor: QrColors.accent },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#93CDB8' },
+  dotBright: { backgroundColor: '#006C49' },
   loadingText: {
-    color: QrColors.muted,
+    color: '#4F7065',
     fontFamily: 'PlusJakartaSans_400Regular',
     fontSize: 13,
   },
-  spark: { position: 'absolute', backgroundColor: '#DCEFEA', borderRadius: 3, opacity: 0.55 },
+  spark: { position: 'absolute', backgroundColor: '#BFE4D6', borderRadius: 3, opacity: 0.6 },
   sparkOne: { width: 18, height: 18, top: '20%', left: '26%' },
   sparkTwo: { width: 12, height: 12, top: '37%', right: '22%' },
   sparkThree: { width: 16, height: 16, bottom: '32%', left: '70%' },

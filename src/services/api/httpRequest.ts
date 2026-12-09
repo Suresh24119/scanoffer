@@ -34,7 +34,7 @@ axiosInstance.interceptors.response.use(
     const hasBearerToken = Boolean(
       error?.config?.headers?.Authorization || error?.config?.headers?.authorization,
     );
-    const isCredentialRequest = /(?:^|\/)auth\/(?:login|send-otp|verify-otp|signup-request|register)(?:$|[/?])/i.test(requestUrl);
+    const isCredentialRequest = /(?:^|\/)auth\/(?:login|send-otp|verify-otp|signup-request)(?:$|[/?])/i.test(requestUrl);
     if (status === 401 && hasBearerToken && !isCredentialRequest) {
       await clearSessionToken().catch(() => {});
       router.replace('/login');

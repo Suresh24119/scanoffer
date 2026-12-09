@@ -4,20 +4,21 @@ import { SymbolView } from 'expo-symbols';
 import { QrColors } from '@/shared/constants/theme';
 
 type Props = {
-  uniqueScans: number;
-  conversionRate?: string;
+  uniqueScans: number | null;
+  uniqueRate: string | null;
+  conversionRate: string | null;
 };
 
-export function AnalyticsStatsRow({ uniqueScans, conversionRate = '34.2%' }: Props) {
+export function AnalyticsStatsRow({ uniqueScans, uniqueRate, conversionRate }: Props) {
   return (
     <View style={styles.statsRow}>
       <View style={styles.statCard}>
         <View style={styles.statIconBox}>
           <SymbolView name={({ ios: 'person.2.fill', android: 'group', web: 'group' } as any)} size={18} tintColor="#00714D" />
         </View>
-        <Text style={styles.statLabel}>Unique Scanners</Text>
-        <Text style={styles.statVal}>{uniqueScans.toLocaleString()}</Text>
-        <Text style={styles.statSub}>77% unique rate</Text>
+        <Text style={styles.statLabel}>Estimated Unique Scanners</Text>
+        <Text style={styles.statVal}>{uniqueScans === null ? '—' : uniqueScans.toLocaleString()}</Text>
+        <Text style={styles.statSub}>{uniqueRate || 'No scan data yet'}</Text>
       </View>
 
       <View style={styles.statCard}>
@@ -29,8 +30,8 @@ export function AnalyticsStatsRow({ uniqueScans, conversionRate = '34.2%' }: Pro
           />
         </View>
         <Text style={styles.statLabel}>Conversion</Text>
-        <Text style={styles.statVal}>{conversionRate}</Text>
-        <Text style={styles.statSub}>Offer interaction</Text>
+        <Text style={styles.statVal}>{conversionRate || '—'}</Text>
+        <Text style={styles.statSub}>{conversionRate ? 'Offer interactions per visit' : 'No scan data yet'}</Text>
       </View>
     </View>
   );

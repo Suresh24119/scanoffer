@@ -23,8 +23,8 @@ function mapBackendPlans(rawPlans: any[]): PlanTier[] {
   return rawPlans.map((p) => ({
     id: p.id,
     name: p.name,
-    priceMonthly: `â‚¹${p.monthly_price ?? 0}`,
-    priceYearly: `â‚¹${p.yearly_price ?? 0}`,
+    priceMonthly: `₹${p.monthly_price ?? 0}`,
+    priceYearly: `₹${p.yearly_price ?? 0}`,
     qrLimit: `${p.qr_limit ?? 1} Dynamic QR Code${(p.qr_limit ?? 1) > 1 ? 's' : ''}`,
     isPopular: p.id === 'business',
     features: [
@@ -59,6 +59,7 @@ export default function PlansScreen() {
 
   const rawPlans = plansData?.data || [];
   const plansList = mapBackendPlans(rawPlans);
+  const razorpayConfigured = plansData?.payment_providers?.razorpay === true;
 
   const currentPlanId = currentSub?.data?.plan_id || 'free';
   const currentPlanName = currentSub?.data?.plan_name || 'Free';
@@ -105,6 +106,15 @@ export default function PlansScreen() {
     }
     if (target.id === 'free') {
       cancelMutation.mutate();
+      return;
+    }
+
+    if (!razorpayConfigured) {
+      Toast.show({
+        type: 'error',
+        text1: 'Checkout is not configured',
+        text2: 'The server needs Razorpay credentials before you can subscribe.',
+      });
       return;
     }
 
@@ -221,20 +231,25 @@ export default function PlansScreen() {
       <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
         {Platform.OS === 'web' ? (
           <>
+            {selectedPlan !== currentPlanId && selectedPlan !== 'free' && !razorpayConfigured ? (
+              <Text style={styles.secureNote}>Online checkout is unavailable until Razorpay is configured on the server.</Text>
+            ) : null}
             <Pressable
               accessibilityRole="button"
-              disabled={loadingPlans || plansError}
+              disabled={loadingPlans || plansError || (selectedPlan !== currentPlanId && selectedPlan !== 'free' && !razorpayConfigured)}
               onPress={handleSubscribeNow}
-              style={({ pressed }) => [styles.subscribeBtn, pressed && { opacity: 0.9 }]}>
+              style={({ pressed }) => [styles.subscribeBtn, (loadingPlans || plansError || (selectedPlan !== currentPlanId && selectedPlan !== 'free' && !razorpayConfigured)) && { opacity: 0.55 }, pressed && { opacity: 0.9 }]}>
               <Text style={styles.subscribeBtnText}>
                 {selectedPlan === currentPlanId
                   ? `${selectedRaw?.name || 'Current'} Plan Active`
                   : selectedPlan === 'free'
                     ? 'Switch to Free Plan'
-                    : `Subscribe Now â€” â‚¹${selectedPrice}`}
+                    : razorpayConfigured
+                      ? `Subscribe Now — ₹${selectedPrice}`
+                      : 'Payment Setup Required'}
               </Text>
             </Pressable>
-            <Text style={styles.secureNote}>Secure Payment Â· Subscription Management</Text>
+            {razorpayConfigured ? <Text style={styles.secureNote}>Secure Payment · Subscription Management</Text> : null}
           </>
         ) : (
           <Text style={styles.secureNote}>

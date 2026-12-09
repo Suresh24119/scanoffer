@@ -76,7 +76,7 @@ export const listInventory = async (req, res, _next, db) => {
     if (filter === 'low_stock') conditions.push(`${stockExpression} > 0 AND ${stockExpression} <= p.low_stock_threshold_milli`);
     if (filter === 'out_of_stock') conditions.push(`${stockExpression} <= 0`);
     if (filter === 'in_stock') conditions.push(`${stockExpression} > p.low_stock_threshold_milli`);
-    const rows = await db.prepare(`${STOCK_SQL} WHERE ${conditions.join(' AND ')} ORDER BY availableMilli ASC,p.name COLLATE NOCASE`).all(...values);
+    const rows = await db.prepare(`${STOCK_SQL} WHERE ${conditions.join(' AND ')} ORDER BY availableMilli ASC,LOWER(p.name)`).all(...values);
     return res.json({ success: true, data: rows.map((row) => ({
       productId: row.productId, name: row.name, sku: row.sku, category: row.category, unit: row.unit,
       availableQuantity: milliToQuantity(row.availableMilli), lowStockThreshold: milliToQuantity(row.lowStockThresholdMilli),

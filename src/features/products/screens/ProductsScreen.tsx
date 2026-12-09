@@ -42,17 +42,17 @@ function ProductRow({ product, onOpen, onArchive }: { product: ManagedProduct; o
   const badge = product.status === 'published' ? styles.badgeGreen : product.status === 'hidden' ? styles.badgeAmber : styles.badgeGray;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={product.status === 'archived' ? `Restore ${product.name}` : `Open ${product.name}`} onPress={product.status === 'archived' ? onArchive : onOpen} style={({ pressed }) => [styles.productCard, pressed && styles.pressed]}>
-      <View style={styles.productThumb}>{product.imageUrl ? <Image accessibilityLabel={`${product.name} product image`} source={{ uri: product.imageUrl }} style={styles.productImage} /> : <Text style={styles.thumbGlyph}>â–¡</Text>}</View>
+      <View style={styles.productThumb}>{product.imageUrl ? <Image accessibilityLabel={`${product.name} product image`} source={{ uri: product.imageUrl }} style={styles.productImage} /> : <Text style={styles.thumbGlyph}>□</Text>}</View>
       <View style={styles.productInfo}>
         <View style={styles.productTitleRow}><Text numberOfLines={1} style={styles.productTitle}>{product.name}</Text><View style={[styles.badge, badge]}><Text style={styles.badgeText}>{product.status}</Text></View></View>
-        <Text style={styles.productMeta}>{product.sku} Â· {product.category}</Text>
-        <Text style={styles.productPrice}>â‚¹{Number(product.sellingPrice || 0).toFixed(2)}{product.mrp > product.sellingPrice ? `  Â·  MRP â‚¹${Number(product.mrp).toFixed(2)}` : ''}</Text>
+        <Text style={styles.productMeta}>{product.sku} · {product.category}</Text>
+        <Text style={styles.productPrice}>₹{Number(product.sellingPrice || 0).toFixed(2)}{product.mrp > product.sellingPrice ? `  ·  MRP ₹${Number(product.mrp).toFixed(2)}` : ''}</Text>
         <Text style={[styles.stock, product.availability === 'out_of_stock' ? styles.outOfStock : product.stock !== null && product.stock <= product.lowStockThreshold ? styles.lowStock : null]}>
           {product.trackInventory ? `${product.stock ?? 0} ${product.unit} in stock` : 'Inventory not tracked'}
         </Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={product.status === 'archived' ? `Restore ${product.name}` : `Archive ${product.name}`} hitSlop={8} onPress={(event) => { event.stopPropagation(); onArchive(); }} style={styles.moreButton}>
-        <Text style={styles.moreText}>{product.status === 'archived' ? 'â†»' : 'â€¢â€¢â€¢'}</Text>
+        <Text style={styles.moreText}>{product.status === 'archived' ? '↻' : '•••'}</Text>
       </Pressable>
     </Pressable>
   );
@@ -74,9 +74,9 @@ export default function ProductsScreen() {
   const metrics = dashboard.data?.data;
   const refreshing = dashboard.isRefetching || productsQuery.isRefetching;
   const stats = useMemo(() => [
-    { label: 'Published', value: metrics?.active_products ?? 'â€”' },
-    { label: 'Low stock', value: metrics?.low_stock_products ?? 'â€”', color: '#B45309' },
-    { label: 'Out of stock', value: metrics?.out_of_stock_products ?? 'â€”', color: '#B91C1C' },
+    { label: 'Published', value: metrics?.active_products ?? '—' },
+    { label: 'Low stock', value: metrics?.low_stock_products ?? '—', color: '#B45309' },
+    { label: 'Out of stock', value: metrics?.out_of_stock_products ?? '—', color: '#B91C1C' },
   ], [metrics]);
 
   const refresh = () => {
@@ -119,7 +119,7 @@ export default function ProductsScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(28, insets.bottom + 20) }]}>
         <View style={styles.hero}>
           <View style={styles.heroText}><Text style={styles.eyebrow}>YOUR CATALOGUE</Text><Text style={styles.heroTitle}>Products, stock and QR catalogues</Text><Text style={styles.heroSub}>Changes to a published product appear on its permanent QR page.</Text></View>
-          <Text style={styles.heroIcon}>â–¦</Text>
+          <Text style={styles.heroIcon}>▦</Text>
         </View>
 
         {dashboard.isLoading ? (
@@ -138,7 +138,7 @@ export default function ProductsScreen() {
           <Pressable accessibilityRole="button" onPress={() => void dashboard.refetch()} style={styles.errorCard}><Text style={styles.errorTitle}>Could not load product summary</Text><Text style={styles.linkText}>Tap to retry</Text></Pressable>
         ) : (
           <View style={styles.metricsCard}>
-            <View style={styles.metricsHeader}><Text style={styles.sectionTitle}>Overview</Text><Text style={styles.plan}>{Math.max(0, Number(metrics?.total_products ?? 0) - Number(metrics?.archived_products ?? 0))}/{metrics?.limits?.products ?? 0} products Â· {metrics?.total_catalogues ?? 0} catalogues</Text></View>
+            <View style={styles.metricsHeader}><Text style={styles.sectionTitle}>Overview</Text><Text style={styles.plan}>{Math.max(0, Number(metrics?.total_products ?? 0) - Number(metrics?.archived_products ?? 0))}/{metrics?.limits?.products ?? 0} products · {metrics?.total_catalogues ?? 0} catalogues</Text></View>
             <View style={styles.metricsRow}>{stats.map((item) => <Metric key={item.label} label={item.label} value={item.value} color={item.color} />)}</View>
           </View>
         )}
@@ -151,10 +151,10 @@ export default function ProductsScreen() {
         <View style={styles.toolsCard}>
           <Text style={styles.sectionTitle}>Manage store</Text>
           <View style={styles.toolsGrid}>
-            <Tool label="Inventory" detail="Adjustments and history" glyph="â–¤" onPress={() => router.push('/products/inventory')} />
-            <Tool label="Categories" detail="Organize products" glyph="â–¦" onPress={() => router.push('/products/categories')} />
-            <Tool label="Import / export" detail="CSV and Excel" glyph="â‡…" onPress={() => router.push('/products/import')} />
-            <Tool label="Analytics" detail="Views and enquiries" glyph="â†—" onPress={() => router.push('/products/analytics')} />
+            <Tool label="Inventory" detail="Adjustments and history" glyph="▤" onPress={() => router.push('/products/inventory')} />
+            <Tool label="Categories" detail="Organize products" glyph="▦" onPress={() => router.push('/products/categories')} />
+            <Tool label="Import / export" detail="CSV and Excel" glyph="⇅" onPress={() => router.push('/products/import')} />
+            <Tool label="Analytics" detail="Views and enquiries" glyph="↗" onPress={() => router.push('/products/analytics')} />
           </View>
         </View>
 
@@ -167,7 +167,7 @@ export default function ProductsScreen() {
         {productsQuery.isLoading ? <ProductListSkeleton /> : productsQuery.isError ? (
           <Pressable accessibilityRole="button" onPress={() => void productsQuery.refetch()} style={styles.errorCard}><Text style={styles.errorTitle}>Could not load products</Text><Text style={styles.linkText}>Tap to retry</Text></Pressable>
         ) : products.length === 0 ? (
-          <View style={styles.emptyCard}><Text style={styles.emptyGlyph}>â–¦</Text><Text style={styles.emptyTitle}>{search ? 'No matching products' : 'Your catalogue is ready for its first product'}</Text><Text style={styles.emptySub}>{search ? 'Try a different name or SKU.' : 'Add product details, set a price, then publish when the listing is ready.'}</Text>{!search && <AppButton label="Add your first product" onPress={() => router.push('/products/create')} />}</View>
+          <View style={styles.emptyCard}><Text style={styles.emptyGlyph}>▦</Text><Text style={styles.emptyTitle}>{search ? 'No matching products' : 'Your catalogue is ready for its first product'}</Text><Text style={styles.emptySub}>{search ? 'Try a different name or SKU.' : 'Add product details, set a price, then publish when the listing is ready.'}</Text>{!search && <AppButton label="Add your first product" onPress={() => router.push('/products/create')} />}</View>
         ) : products.map((product) => <ProductRow key={product.id} product={product} onOpen={() => router.push(`/products/${product.id}`)} onArchive={() => archive(product)} />)}
       </ScrollView>
       <UpgradeSubscriptionModal

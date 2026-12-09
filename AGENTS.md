@@ -2,15 +2,15 @@
 
 ## Project role
 
-Build **ScanOffer** as a React Native + Expo app with a Node.js API. The current app has four routes: animated Splash, Login, Signup/business setup, and Home dashboard. Use TypeScript for the app, JavaScript ES modules for `backend/`, and keep Expo Router as the app's navigation layer.
+Build **ScanOffer** as a React Native + Expo app with a Node.js API and a separate `super-admin-web/` React app. Use TypeScript for the mobile and admin frontends and JavaScript ES modules for `backend/`. Mobile navigation currently uses React Navigation through `src/navigation/AppNavigator.tsx`; route-like strings are mapped by `src/shared/utils/navigation.ts`. Keep that navigation setup unless a migration is explicitly requested. The `expo-router` dependency is not the active router.
 
-Use root `DESIGN.md` for product behavior. Follow the selected references in `stitch_scanoffer_dynamic_qr_app` for the first four screens; those references take precedence over conflicting palette notes. `DESIGN.md` describes Expo SDK 54, while this project uses Expo SDK 58. Keep the installed SDK unless the user asks to change it and read SDK 58 docs before using Expo APIs.
+Use root `DESIGN.md` for product behavior. Follow the selected references in `stitch_scanoffer_dynamic_qr_app` for the first four screens; those references take precedence over conflicting palette notes. The project uses Expo SDK 58. Keep the installed SDK unless the user asks to change it and read SDK 58 docs before using Expo APIs.
 
 ## Documentation and tools
 
 - Expo and React Native APIs change by SDK. Read `package.json`, then check the matching page under `https://docs.expo.dev/versions/v58.0.0/` before changing Expo or native APIs.
 - Use the installed Expo Codex plugin's applicable skills for React Native UI, Expo modules, and related work.
-- The API uses Express 5 and Node's built-in `node:sqlite`. Check the Express 5 and Node 22.13 documentation before changing API routing or database behavior.
+- The API uses Express 5 and a database adapter for Node's built-in `node:sqlite` or PostgreSQL (`pg`). Check the Express 5 and Node 22.13 documentation before changing API routing or SQLite behavior.
 - Use `npx expo install <expo-package>` for Expo packages so their versions match SDK 58.
 
 ## Guidance by role
@@ -24,27 +24,27 @@ Use root `DESIGN.md` for product behavior. Follow the selected references in `st
 
 ## Project map
 
-- `src/app/index.tsx`: animated splash screen.
-- `src/app/login.tsx`: phone and password sign-in.
-- `src/app/signup.tsx`: account and business profile registration.
-- `src/app/home.tsx`: authenticated dashboard backed by the API.
-- `src/lib/api.ts`: typed API requests and response shapes.
-- `src/lib/session.ts`: session-token storage (SecureStore on iOS/Android; in-memory on web).
-- `backend/src/server.js`: API startup.
-- `backend/src/app.js`: Express routes, auth validation, and dashboard queries.
-- `backend/src/auth.js`: JWT creation and authentication middleware.
-- `backend/src/db.js`: local SQLite schema and database setup.
+- `App.tsx` and `src/navigation/AppNavigator.tsx`: mobile app entry and navigation.
+- `src/features/`: mobile screens, API services, hooks, and feature components.
+- `src/shared/utils/navigation.ts`: path-to-React-Navigation route mapping.
+- `src/services/api/httpRequest.ts`: authenticated API client.
+- `src/services/auth/session.ts`: SecureStore session on iOS/Android and in-memory session on web.
+- `backend/src/index.js`: API startup and scheduled jobs.
+- `backend/src/app.js` and `backend/src/routes/`: Express middleware and API routes.
+- `backend/src/service/database/index.js`: SQLite/PostgreSQL adapter and schema setup.
+- `super-admin-web/src/`: platform administration frontend.
 - `app.json`: Expo configuration and native config plugins.
 
-Keep app routes under `src/app/`. Put shared app code in `src/components/` or `src/lib/`. Keep API code in `backend/src/`. Do not hand-edit generated `ios/` or `android/` directories.
+Keep mobile screens under `src/features/`, shared mobile code under `src/shared/` or `src/services/`, API code under `backend/src/`, and admin UI under `super-admin-web/src/`. Do not hand-edit generated `ios/` or `android/` directories.
 
 ## Current backend behavior
 
-- Signup writes the user and business profile in one transaction. Phone and email are unique. Passwords are hashed; login uses phone and password because SMS OTP credentials are not configured. Phone ownership is not verified in this local prototype.
+- Signup and email OTP flows are implemented. Passwords are hashed. SMS OTP and Google/Apple sign-in are not configured.
 - The app stores tokens in Expo SecureStore on mobile. Web keeps the token in memory, so reloading the page signs the user out.
-- The dashboard reads user and business data plus counts and recent QR codes from SQLite. QR, offer, and scan tables exist, but those features do not have write endpoints yet; their counts correctly start at zero.
-- Billing, SMS OTP, Google/Apple sign-in, logo upload, QR publishing, and scan capture are not integrated. Do not imply they work.
-- `node:sqlite` requires Node 22.13 or newer and is experimental in that Node release line. This setup is for local development; move to a managed database before production deployment.
+- QR, offers, scans, products, customer, menu, notification, and subscription routes exist. Check their controllers before describing a flow as unavailable.
+- Razorpay checkout is implemented but requires `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`. The API reports Razorpay availability to the plans screen; Google Play/App Store verification and store purchase restoration return 501 until integrated.
+- Set `PUBLIC_QR_BASE_URL` to the public HTTPS `/q` address in production. Development requests derive their QR host from the API request; localhost is only the fallback when no request context is available.
+- `node:sqlite` requires Node 22.13 or newer and is experimental in that Node release line. PostgreSQL can be selected with `DATABASE_URL`; move local development data to a managed database before production deployment.
 - Keep secrets in `backend/.env`, excluded from version control. Use a strong `JWT_SECRET`; never add it to app code or `EXPO_PUBLIC_*` variables.
 
 ## Runtime

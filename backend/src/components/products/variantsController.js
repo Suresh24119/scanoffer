@@ -14,6 +14,7 @@ import {
   validateUploads,
   withImmediateTransaction,
 } from './productHelpers.js';
+import { lockBusinessNamespace } from '../../utils/databaseLocks.js';
 import { parseBoolean } from '../../utils/helpers.js';
 
 const getOwnedProduct = async (db, businessId, productId) => db.prepare(`
@@ -62,13 +63,6 @@ export const createVariant = async (req, res, _next, db) => {
     if (!sku || !attributesJson) throw makeProductError(400, 'CONTENT_INVALID', 'Variant SKU and at least one attribute are required.');
     if (!Number.isSafeInteger(sellingPriceMinor) || sellingPriceMinor < 0 || (mrpMinor !== null && (!Number.isSafeInteger(mrpMinor) || mrpMinor < sellingPriceMinor)) || (costPriceMinor !== null && (!Number.isSafeInteger(costPriceMinor) || costPriceMinor < 0))) throw makeProductError(400, 'INVALID_PRICE', 'Enter valid variant prices.');
     if (!Number.isSafeInteger(openingStock) || openingStock < 0) throw makeProductError(400, 'INVALID_QUANTITY', 'Enter a valid non-negative opening quantity.');
-    const duplicateSku = await db.prepare(`
-      SELECT p.id FROM products p WHERE p.business_id=? AND p.sku=? COLLATE NOCASE AND p.is_archived=0
-      UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.business_id=? AND v.sku=? COLLATE NOCASE AND v.is_active=1 LIMIT 1
-    `).get(context.business.id, sku, context.business.id, sku);
-    if (duplicateSku) throw makeProductError(409, 'DUPLICATE_SKU', 'A product or variant with this SKU already exists.');
-    const duplicateAttributes = await db.prepare('SELECT id FROM product_variants WHERE product_id = ? AND attributes_json = ?').get(product.id, attributesJson);
-    if (duplicateAttributes) throw makeProductError(409, 'VARIANT_ALREADY_EXISTS', 'This variant combination already exists.');
     const imageIds = Array.isArray(body.image_file_ids) ? body.image_file_ids : [];
     if (imageIds.length > context.plan.productImagesPerItem) throw makeProductError(403, 'IMAGE_LIMIT_REACHED', `Your plan allows up to ${context.plan.productImagesPerItem} images for this item.`, { show_upgrade_modal: true });
     const uploads = await validateUploads(db, req.userId, context.business.id, imageIds);
@@ -76,6 +70,14 @@ export const createVariant = async (req, res, _next, db) => {
     const now = nowIso();
 
     await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'catalogue-identifiers');
+      const duplicateSku = await db.prepare(`
+        SELECT p.id FROM products p WHERE p.business_id=? AND LOWER(p.sku)=LOWER(?) AND p.is_archived=0
+        UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.business_id=? AND LOWER(v.sku)=LOWER(?) AND v.is_active=1 LIMIT 1
+      `).get(context.business.id, sku, context.business.id, sku);
+      if (duplicateSku) throw makeProductError(409, 'DUPLICATE_SKU', 'A product or variant with this SKU already exists.');
+      const duplicateAttributes = await db.prepare('SELECT id FROM product_variants WHERE product_id = ? AND attributes_json = ?').get(product.id, attributesJson);
+      if (duplicateAttributes) throw makeProductError(409, 'VARIANT_ALREADY_EXISTS', 'This variant combination already exists.');
       const current = await db.prepare('SELECT version,has_variants AS hasVariants FROM products WHERE id=? AND business_id=?').get(product.id, context.business.id);
       const variantCount = await db.prepare('SELECT COUNT(*) AS total FROM product_variants WHERE product_id=?').get(product.id);
       if (Number(variantCount?.total || 0) >= context.plan.productVariantsPerItem) throw makeProductError(403, 'VARIANT_LIMIT_REACHED', `Your plan allows ${context.plan.productVariantsPerItem} variants per product.`, { show_upgrade_modal: true });
@@ -133,8 +135,18 @@ export const updateVariant = async (req, res, _next, db) => {
       ? Boolean(variant.is_active)
       : parseBoolean(req.body?.is_active ?? req.body?.isActive, Boolean(variant.is_active));
     await withImmediateTransaction(db, async () => {
+      await lockBusinessNamespace(db, context.business.id, 'catalogue-identifiers');
       const latest = await db.prepare('SELECT version FROM product_variants WHERE id=? AND product_id=?').get(variant.id, product.id);
       if (Number(latest?.version) !== expected) throw makeProductError(409, 'PRODUCT_VERSION_CONFLICT', 'This variant changed on another device. Refresh before saving.');
+      const duplicateInProduct = await db.prepare('SELECT id FROM product_variants WHERE product_id=? AND LOWER(sku)=LOWER(?) AND id<>?').get(product.id, sku, variant.id);
+      if (duplicateInProduct) throw makeProductError(409, 'DUPLICATE_SKU', 'This product already has a variant with that SKU.');
+      if (active) {
+        const duplicateSku = await db.prepare(`
+          SELECT p.id FROM products p WHERE p.business_id=? AND LOWER(p.sku)=LOWER(?) AND p.is_archived=0
+          UNION ALL SELECT v.id FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.business_id=? AND LOWER(v.sku)=LOWER(?) AND v.is_active=1 AND v.id<>? LIMIT 1
+        `).get(context.business.id, sku, context.business.id, sku, variant.id);
+        if (duplicateSku) throw makeProductError(409, 'DUPLICATE_SKU', 'A product or variant with this SKU already exists.');
+      }
       const duplicate = await db.prepare('SELECT id FROM product_variants WHERE product_id=? AND attributes_json=? AND id<>?').get(product.id, attrs, variant.id);
       if (duplicate) throw makeProductError(409, 'VARIANT_ALREADY_EXISTS', 'This variant combination already exists.');
       await db.prepare('UPDATE product_variants SET sku=?,attributes_json=?,mrp_minor=?,selling_price_minor=?,cost_price_minor=?,is_active=?,version=version+1,updated_at=? WHERE id=? AND product_id=? AND version=?')

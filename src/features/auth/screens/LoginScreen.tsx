@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +16,7 @@ import { LoginFormCard } from '@/features/auth/components/LoginFormCard';
 import { useLoginWithCredentials, useSendOtp } from '@/features/auth/hooks/useAuth';
 import { saveSessionToken } from '@/services/auth/session';
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
+import { ENV } from '@/shared/constants/env';
 import { QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
 import { extractErrorMessage, isValidInternationalPhone } from '@/shared/utils/normalize';
@@ -31,6 +33,13 @@ export default function LoginScreen() {
   const loginMutation = useLoginWithCredentials();
   const sendOtpMutation = useSendOtp();
   const loading = loginMutation.isPending || sendOtpMutation.isPending;
+
+  const openLegalPage = (page: 'terms' | 'privacy-policy') => {
+    const apiRoot = ENV.API_BASE_URL.replace(/\/api(\/v1)?\/?$/, '');
+    void Linking.openURL(`${apiRoot}/${page}`).catch(() => {
+      setErrorNotice(`Could not open the ${page === 'terms' ? 'Terms of Service' : 'Privacy Policy'} page.`);
+    });
+  };
 
   const handleContinue = async () => {
     const raw = emailOrPhone.trim();
@@ -136,8 +145,10 @@ export default function LoginScreen() {
           </Pressable>
         </View>
         <Text style={styles.legal}>
-          By continuing, you agree to our <Text style={styles.legalUnderline}>Terms of Service</Text>
-          {' '}and <Text style={styles.legalUnderline}>Privacy Policy</Text>.
+          By continuing, you agree to our{' '}
+          <Text accessibilityRole="link" onPress={() => openLegalPage('terms')} style={styles.legalUnderline}>Terms of Service</Text>
+          {' '}and{' '}
+          <Text accessibilityRole="link" onPress={() => openLegalPage('privacy-policy')} style={styles.legalUnderline}>Privacy Policy</Text>.
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>

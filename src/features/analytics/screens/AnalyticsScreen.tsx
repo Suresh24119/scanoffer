@@ -79,7 +79,19 @@ export default function AnalyticsScreen() {
 
   const overview = overviewData?.data;
   const totalScans = overview?.totalScans ?? data?.metrics?.totalScans ?? 0;
-  const uniqueScans = overview?.unique_visitors_estimate ?? Math.round(totalScans * 0.77);
+  const uniqueScans = overview?.unique_visitors_estimate ?? null;
+  const uniqueRate = uniqueScans !== null && totalScans > 0
+    ? `Estimated ${Math.round((uniqueScans / totalScans) * 100)}% of scans`
+    : null;
+  const visitCount = overview?.conversion_funnel?.visits ?? totalScans;
+  const offerInteractions = overview?.offer_interactions;
+  const conversionRate = offerInteractions !== undefined && visitCount > 0
+    ? `${Math.round((offerInteractions / visitCount) * 100)}%`
+    : null;
+  const scanGrowth = overview?.comparison?.scan_growth_percentage;
+  const growthLabel = scanGrowth === undefined
+    ? 'No comparison data'
+    : `${scanGrowth >= 0 ? '↗ +' : '↘ '}${scanGrowth}% vs previous period`;
   const dailySeries = overview?.dailyScans;
   const weeklyScans: ScanTrendBar[] = dailySeries?.length
     ? dailySeries.map((item) => ({
@@ -102,6 +114,41 @@ export default function AnalyticsScreen() {
         { day: 'Sat', scans: 0, height: 18 },
         { day: 'Sun', scans: 0, height: 18 },
       ];
+
+  if (hasToken !== true) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <ActivityIndicator size="large" color={QrColors.green} />
+        <Text style={styles.loadingText}>Checking your session...</Text>
+      </View>
+    );
+  }
+
+  if (loading && !overviewData && !data) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <ActivityIndicator size="large" color={QrColors.green} />
+        <Text style={styles.loadingText}>Loading analytics...</Text>
+      </View>
+    );
+  }
+
+  if (error && !overviewData && !data) {
+    return (
+      <View style={styles.page}>
+        <View style={[styles.headerContainer, { paddingTop: Math.max(insets.top, 14) }]}>
+          <MerchantHeader title="Analytics" />
+        </View>
+        <View style={[styles.centered, { paddingHorizontal: 24 }]}>
+          <Text style={styles.errorStateTitle}>Analytics unavailable</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Retry loading analytics" onPress={() => { void refetch(); }} style={styles.errorBanner}>
+            <Text style={styles.errorText}>{extractErrorMessage(error, 'Could not load analytics.')} Tap to retry.</Text>
+          </Pressable>
+        </View>
+        <MerchantBottomBar activeTab="analytics" />
+      </View>
+    );
+  }
 
   const handleExport = async () => {
     if (overview?.permissions && !overview.permissions.can_export_reports) {
@@ -213,15 +260,20 @@ export default function AnalyticsScreen() {
           <TotalScansHeroCard
             totalScans={totalScans}
             activeQrCodes={data?.metrics?.activeQrCodes ?? 0}
+            growthLabel={growthLabel}
           />
 
-          <AnalyticsStatsRow uniqueScans={uniqueScans} />
+          <AnalyticsStatsRow
+            uniqueScans={uniqueScans}
+            uniqueRate={uniqueRate}
+            conversionRate={conversionRate}
+          />
 
           <View style={styles.kpiGrid}>
             <View style={styles.kpiCard}>
               <Text style={styles.kpiLabel}>Link Clicks</Text>
               <Text style={styles.kpiValue}>{overview?.total_link_clicks ?? 0}</Text>
-              <Text style={styles.kpiSub}>{Math.round((overview?.clicks_per_visit ?? 0) * 100)}% per visit</Text>
+              <Text style={styles.kpiSub}>{visitCount > 0 ? `${Math.round((overview?.clicks_per_visit ?? 0) * 100)}% per visit` : 'No scan data yet'}</Text>
             </View>
             <View style={styles.kpiCard}>
               <Text style={styles.kpiLabel}>Period Growth</Text>
@@ -246,7 +298,7 @@ export default function AnalyticsScreen() {
             onSelectBar={setActiveBar}
           />
 
-          <DeviceBreakdownCard />
+          <DeviceBreakdownCard breakdown={overview?.device_breakdown} />
 
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Customer Engagement</Text>
@@ -289,6 +341,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: QrColors.page },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   loadingText: { color: QrColors.muted, fontFamily: 'PlusJakartaSans_500Medium', fontSize: 14 },
+  errorStateTitle: { color: QrColors.ink, fontFamily: 'PlusJakartaSans_700Bold', fontSize: 18, textAlign: 'center' },
   headerContainer: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 20,

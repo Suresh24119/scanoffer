@@ -13,7 +13,7 @@ type Props = {
 export function TotalScansHeroCard({
   totalScans,
   activeQrCodes,
-  growthLabel = '↗ +24.8% vs last week',
+  growthLabel = 'No comparison data',
 }: Props) {
   const reduceMotion = useReducedMotion();
 

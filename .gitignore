@@ -44,3 +44,11 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase service account credentials
+*firebase-adminsdk*.json
+
+# Local AI agent tooling folders
+.agents/
+.claude/
+.cursor/

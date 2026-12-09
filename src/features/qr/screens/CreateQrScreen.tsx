@@ -122,7 +122,7 @@ export default function CreateQrScreen() {
       parts.push(
         discountType === 'percentage'
           ? `${discountValue.trim()}% OFF`
-          : `â‚¹${discountValue.trim()} OFF`
+          : `₹${discountValue.trim()} OFF`
       );
     }
     if (isOfferOrCoupon && expiryDate.trim()) {
@@ -134,7 +134,7 @@ export default function CreateQrScreen() {
     if (description.trim()) {
       parts.push(description.trim());
     }
-    return parts.join(' â€¢ ');
+    return parts.join(' • ');
   };
 
   const handleCreate = async () => {
@@ -331,7 +331,7 @@ export default function CreateQrScreen() {
 
                 <AppButton
                   label={`Continue with ${isCardMode && selectedCard ? selectedCard.name : selectedType.name}`}
-                  trailing="â†’"
+                  trailing="→"
                   onPress={() => {
                     if (selectedType.id === 'multiple_links') {
                       router.push({ pathname: '/website-links', params: { mode: 'multiple_links' } });
@@ -398,7 +398,7 @@ export default function CreateQrScreen() {
                         onPress={() => setDiscountType(dt)}
                         style={[styles.discountChip, active && styles.discountChipActive]}>
                         <Text style={[styles.discountChipText, active && styles.discountChipTextActive]}>
-                          {dt === 'percentage' ? '% Percentage Off' : 'â‚¹ Flat Discount'}
+                          {dt === 'percentage' ? '% Percentage Off' : '₹ Flat Discount'}
                         </Text>
                       </Pressable>
                     );
@@ -520,12 +520,12 @@ export default function CreateQrScreen() {
 
             <View style={styles.navRow}>
               <Pressable onPress={() => setStep(1)} style={styles.backStepBtn}>
-                <Text style={styles.backStepText}>â† Back</Text>
+                <Text style={styles.backStepText}>← Back</Text>
               </Pressable>
               <View style={{ flex: 1 }}>
                 <AppButton
                   label="Customize Design"
-                  trailing="â†’"
+                  trailing="→"
                   onPress={handleContinueFromContent}
                   containerStyle={styles.createBtn}
                 />
@@ -562,13 +562,13 @@ export default function CreateQrScreen() {
 
             <View style={styles.navRow}>
               <Pressable onPress={() => setStep(2)} style={styles.backStepBtn}>
-                <Text style={styles.backStepText}>â† Back</Text>
+                <Text style={styles.backStepText}>← Back</Text>
               </Pressable>
               <View style={{ flex: 1 }}>
                 <AppButton
                   disabled={loading}
                   label={loading ? 'Generating QR...' : 'Generate Permanent QR'}
-                  trailing="â†’"
+                  trailing="→"
                   onPress={() => { void handleCreate(); }}
                   containerStyle={styles.createBtn}
                 />

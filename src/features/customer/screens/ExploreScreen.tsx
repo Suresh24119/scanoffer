@@ -35,7 +35,7 @@ export default function ExploreScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 28 }]}>
         <View style={styles.hero}>
-          <Text style={styles.eyebrow}>SCAN OFFER Â· DISCOVER LOCAL</Text>
+          <Text style={styles.eyebrow}>SCAN OFFER · DISCOVER LOCAL</Text>
           <Text style={styles.title}>Offers from local shops</Text>
           <Text style={styles.heroBody}>Search shops, offers, and listed areas. Location permission is not needed.</Text>
         </View>
@@ -53,10 +53,10 @@ export default function ExploreScreen() {
         />
 
         {offersQuery.isLoading ? (
-          <View style={styles.stateCard}><ActivityIndicator size="large" color="#365314" /><Text style={styles.stateText}>Finding active offersâ€¦</Text></View>
+          <View style={styles.stateCard}><ActivityIndicator size="large" color="#365314" /><Text style={styles.stateText}>Finding active offers…</Text></View>
         ) : offersQuery.isError ? (
           <Pressable accessibilityRole="button" onPress={() => void offersQuery.refetch()} style={styles.stateCard}>
-            <Text style={styles.stateTitle}>Couldnâ€™t load offers</Text>
+            <Text style={styles.stateTitle}>Couldn’t load offers</Text>
             <Text style={styles.stateText}>Tap to retry when your connection is available.</Text>
           </Pressable>
         ) : offers.length === 0 ? (
@@ -104,9 +104,9 @@ export default function ExploreScreen() {
                   <View style={styles.shopRow}>
                     <View style={styles.shopCopy}>
                       <Text numberOfLines={1} style={styles.shopName}>{offer.businessName}</Text>
-                      <Text numberOfLines={1} style={styles.shopMeta}>{[offer.category, offer.location].filter(Boolean).join(' Â· ') || 'Local business'}</Text>
+                      <Text numberOfLines={1} style={styles.shopMeta}>{[offer.category, offer.location].filter(Boolean).join(' · ') || 'Local business'}</Text>
                     </View>
-                    <Text style={styles.arrow}>â€º</Text>
+                    <Text style={styles.arrow}>›</Text>
                   </View>
                 </View>
               </Pressable>
@@ -120,7 +120,7 @@ export default function ExploreScreen() {
 
 function formatDiscount(type: string, value: number) {
   if (type === 'bogo') return 'Buy 1 Get 1';
-  if (type === 'fixed' || type === 'flat') return `â‚¹${Number(value || 0).toLocaleString('en-IN')} OFF`;
+  if (type === 'fixed' || type === 'flat') return `₹${Number(value || 0).toLocaleString('en-IN')} OFF`;
   if (type === 'custom') return 'SPECIAL OFFER';
   return `${Number(value || 0)}% OFF`;
 }

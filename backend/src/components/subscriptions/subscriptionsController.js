@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { getPlanById, PLANS } from '../../config/plans.js';
 import { checkQrEligibility } from '../../service/subscription/index.js';
-import { createRazorpayPaymentLink, RazorpayError } from '../../service/payments/razorpay.js';
+import { createRazorpayPaymentLink, razorpayIsConfigured, RazorpayError } from '../../service/payments/razorpay.js';
 import { refreshRazorpayCheckout } from '../payments/paymentsController.js';
 
 export const getPlans = async (_req, res) => {
   return res.json({
     success: true,
     currency: 'INR',
+    payment_providers: { razorpay: razorpayIsConfigured() },
     data: PLANS.map((p) => ({
       id: p.id,
       name: p.name,

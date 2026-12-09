@@ -33,6 +33,7 @@ import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
 import { useColorScheme } from '@/shared/hooks/use-color-scheme';
 import { router } from '@/shared/utils/navigation';
+import { extractErrorMessage } from '@/shared/utils/normalize';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -86,7 +87,7 @@ export default function NotificationsScreen() {
     ? { category: selectedFilter }
     : undefined;
 
-  const { data, isLoading, isRefetching, refetch } = useQuery({
+  const { data, isLoading, isError, isRefetching, refetch } = useQuery({
     queryKey: ['notifications', selectedFilter],
     queryFn: () => getNotifications(queryParams),
   });
@@ -107,6 +108,7 @@ export default function NotificationsScreen() {
       invalidateAll();
       Toast.show({ type: 'success', text1: 'All caught up', text2: 'Marked all notifications as read.' });
     },
+    onError: (error) => Toast.show({ type: 'error', text1: 'Could not mark notifications read', text2: extractErrorMessage(error, 'Please retry.') }),
   });
 
   const clearMut = useMutation({
@@ -115,18 +117,20 @@ export default function NotificationsScreen() {
       invalidateAll();
       Toast.show({ type: 'success', text1: 'Inbox Cleared' });
     },
+    onError: (error) => Toast.show({ type: 'error', text1: 'Could not clear inbox', text2: extractErrorMessage(error, 'Please retry.') }),
   });
 
   const testPushMut = useMutation({
     mutationFn: () =>
       sendNotification({
         title: 'ScanOffer Test Alert',
-        body: 'Push and in-app notifications are connected and working!',
+        body: 'This is a test in-app notification.',
       }),
     onSuccess: () => {
       invalidateAll();
       Toast.show({ type: 'success', text1: 'Test Notification Sent' });
     },
+    onError: (error) => Toast.show({ type: 'error', text1: 'Test notification failed', text2: extractErrorMessage(error, 'Please retry.') }),
   });
 
   const prefsMut = useMutation({
@@ -134,6 +138,7 @@ export default function NotificationsScreen() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
     },
+    onError: (error) => Toast.show({ type: 'error', text1: 'Preferences not saved', text2: extractErrorMessage(error, 'Please retry.') }),
   });
 
   const items = data?.notifications || [];
@@ -164,7 +169,7 @@ export default function NotificationsScreen() {
           <View style={styles.rowBetween}>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={styles.heroKicker}>UNREAD NOTIFICATIONS</Text>
-              <Text style={styles.heroCount}>{unreadCount}</Text>
+              <Text style={styles.heroCount}>{isLoading || isError ? '—' : unreadCount}</Text>
               <Text style={styles.heroSub}>Stay updated with your QR scans, offers, and payments.</Text>
             </View>
             <View style={styles.heroActions}>
@@ -189,6 +194,7 @@ export default function NotificationsScreen() {
               <Pressable
                 key={f.id}
                 accessibilityRole="button"
+              accessibilityState={{ selected: active }}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => {});
                   setSelectedFilter(f.id);
@@ -204,43 +210,57 @@ export default function NotificationsScreen() {
 
         {isLoading ? (
           <View style={styles.centered}><ActivityIndicator size="large" color={darkMode ? '#BEF264' : '#111827'} /></View>
+        ) : isError ? (
+          <View style={[styles.emptyCard, darkMode && styles.cardDark]}>
+            <Text style={[styles.title, darkMode && styles.textDark]}>Could not load notifications</Text>
+            <Text style={[styles.body, darkMode && styles.mutedDark]}>Check your connection and try again.</Text>
+            <AppButton label={isRefetching ? 'Retrying…' : 'Retry'} disabled={isRefetching} onPress={() => { void refetch(); }} />
+          </View>
         ) : items.length === 0 ? (
           <View style={[styles.emptyCard, darkMode && styles.cardDark]}>
             <Text style={[styles.title, darkMode && styles.textDark]}>No notifications here</Text>
             <Text style={[styles.body, darkMode && styles.mutedDark]}>You will be alerted when customers scan your QR codes, claim coupons, or when offers near expiry.</Text>
-            <AppButton label={testPushMut.isPending ? 'Sendingâ€¦' : 'Send Test Notification'} onPress={() => testPushMut.mutate()} />
+            <AppButton label={testPushMut.isPending ? 'Sending…' : 'Send Test In-App Notification'} disabled={testPushMut.isPending} onPress={() => testPushMut.mutate()} />
           </View>
         ) : (
-          items.map((item) => (
-            <Pressable
+          items.map((item) => {
+            const openItem = () => {
+              if (!item.isRead) {
+                void markNotificationRead(item.id)
+                  .then(invalidateAll)
+                  .catch((error) => Toast.show({ type: 'error', text1: 'Could not update notification', text2: extractErrorMessage(error, 'Please retry.') }));
+              }
+              navigateFromNotification(item);
+            };
+            return (
+            <View
               key={item.id}
-              onPress={() => {
-                if (!item.isRead) {
-                  void markNotificationRead(item.id).then(invalidateAll);
-                }
-                navigateFromNotification(item);
-              }}
               style={[styles.card, darkMode && styles.cardDark, !item.isRead && styles.cardUnread]}>
               <View style={styles.rowBetween}>
-                <View style={styles.badgeRow}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Open notification: ${item.title}`} onPress={openItem} style={[styles.badgeRow, { flex: 1, minHeight: 48 }]}>
                   <Text style={styles.catBadge}>{(item.category || 'qr_activity').replace(/_/g, ' ').toUpperCase()}</Text>
                   {!item.isRead ? <View style={styles.dot} /> : null}
-                </View>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Delete ${item.title}`}
                   onPress={() => {
-                    void deleteNotification(item.id).then(invalidateAll);
+                    void deleteNotification(item.id)
+                      .then(invalidateAll)
+                      .catch((error) => Toast.show({ type: 'error', text1: 'Could not delete notification', text2: extractErrorMessage(error, 'Please retry.') }));
                   }}
                   style={styles.deleteBtn}>
-                  <Text style={styles.deleteText}>Ã—</Text>
+                  <Text style={styles.deleteText}>×</Text>
                 </Pressable>
               </View>
-              <Text style={[styles.title, darkMode && styles.textDark]}>{item.title}</Text>
-              <Text style={[styles.body, darkMode && styles.mutedDark]}>{item.body}</Text>
-              <Text style={[styles.date, darkMode && styles.mutedDark]}>{new Date(item.sentAt).toLocaleString('en-IN')}</Text>
-            </Pressable>
-          ))
+              <Pressable accessibilityRole="button" accessibilityLabel={`Open notification: ${item.title}`} onPress={openItem} style={{ gap: 6 }}>
+                <Text style={[styles.title, darkMode && styles.textDark]}>{item.title}</Text>
+                <Text style={[styles.body, darkMode && styles.mutedDark]}>{item.body}</Text>
+                <Text style={[styles.date, darkMode && styles.mutedDark]}>{new Date(item.sentAt).toLocaleString('en-IN')}</Text>
+              </Pressable>
+            </View>
+            );
+          })
         )}
       </ScrollView>
 
@@ -250,6 +270,14 @@ export default function NotificationsScreen() {
             <View style={styles.modalHandle} />
             <Text style={[styles.modalTitle, darkMode && styles.textDark]}>Notification Settings</Text>
             <ScrollView contentContainerStyle={{ gap: 14 }}>
+              {prefsQuery.isLoading ? (
+                <ActivityIndicator size="small" color={darkMode ? '#BEF264' : '#111827'} />
+              ) : prefsQuery.isError ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={[styles.body, darkMode && styles.mutedDark]}>Saved settings could not be loaded. Retry before changing notification preferences.</Text>
+                  <AppButton label={prefsQuery.isFetching ? 'Retrying…' : 'Retry settings'} disabled={prefsQuery.isFetching} onPress={() => { void prefsQuery.refetch(); }} />
+                </View>
+              ) : null}
               <View style={styles.settingRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.title, darkMode && styles.textDark]}>Push Notifications</Text>
@@ -257,6 +285,7 @@ export default function NotificationsScreen() {
                 </View>
                 <Switch
                   value={prefs?.push_enabled ?? true}
+                  disabled={prefsQuery.isLoading || prefsQuery.isError || prefsMut.isPending}
                   onValueChange={(v) => prefsMut.mutate({ push_enabled: v })}
                 />
               </View>
@@ -268,6 +297,7 @@ export default function NotificationsScreen() {
                 </View>
                 <Switch
                   value={prefs?.sound_enabled ?? true}
+                  disabled={prefsQuery.isLoading || prefsQuery.isError || prefsMut.isPending}
                   onValueChange={(v) => prefsMut.mutate({ sound_enabled: v })}
                 />
               </View>
@@ -280,6 +310,9 @@ export default function NotificationsScreen() {
                     return (
                       <Pressable
                         key={freq}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active, disabled: prefsQuery.isLoading || prefsQuery.isError || prefsMut.isPending }}
+                        disabled={prefsQuery.isLoading || prefsQuery.isError || prefsMut.isPending}
                         onPress={() => prefsMut.mutate({ scan_alert_frequency: freq })}
                         style={[styles.freqChip, active && styles.freqChipActive]}>
                         <Text style={[styles.freqText, active && styles.freqTextActive]}>
@@ -293,11 +326,12 @@ export default function NotificationsScreen() {
 
               <View style={styles.settingRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.title, darkMode && styles.textDark]}>Quiet Hours ({prefs?.quiet_hours?.start_time || '22:00'} â€“ {prefs?.quiet_hours?.end_time || '08:00'})</Text>
+                  <Text style={[styles.title, darkMode && styles.textDark]}>Quiet Hours ({prefs?.quiet_hours?.start_time || '22:00'} – {prefs?.quiet_hours?.end_time || '08:00'})</Text>
                   <Text style={[styles.date, darkMode && styles.mutedDark]}>Pause optional notifications overnight</Text>
                 </View>
                 <Switch
                   value={prefs?.quiet_hours?.enabled ?? false}
+                  disabled={prefsQuery.isLoading || prefsQuery.isError || prefsMut.isPending}
                   onValueChange={(v) => prefsMut.mutate({ quiet_hours: { ...(prefs?.quiet_hours || { start_time: '22:00', end_time: '08:00' }), enabled: v } })}
                 />
               </View>
@@ -308,13 +342,15 @@ export default function NotificationsScreen() {
                   <Text style={[styles.body, darkMode && styles.textDark]}>{label}</Text>
                   <Switch
                     value={Boolean(prefs?.categories?.[key as keyof NotificationPreferences['categories']] ?? (key !== 'marketing'))}
+                    disabled={prefsQuery.isLoading || prefsQuery.isError || prefsMut.isPending}
                     onValueChange={(v) => prefsMut.mutate({ categories: { ...(prefs?.categories as any), [key]: v } })}
                   />
                 </View>
               ))}
 
               <AppButton
-                label={testPushMut.isPending ? 'Sendingâ€¦' : 'Send Test Notification'}
+                label={testPushMut.isPending ? 'Sending…' : 'Send Test In-App Notification'}
+                disabled={testPushMut.isPending}
                 onPress={() => testPushMut.mutate()}
               />
             </ScrollView>

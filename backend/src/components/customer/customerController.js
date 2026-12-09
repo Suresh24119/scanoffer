@@ -109,7 +109,9 @@ export const listBusinessEnquiries = async (req, res, _next, db) => {
   }
 
   const searchClause = search
-    ? 'AND (instr(lower(customer_name), lower(?)) > 0 OR instr(lower(customer_phone), lower(?)) > 0 OR instr(lower(message), lower(?)) > 0)'
+    ? db.isPostgres
+      ? 'AND (POSITION(LOWER(?) IN LOWER(customer_name)) > 0 OR POSITION(LOWER(?) IN LOWER(customer_phone)) > 0 OR POSITION(LOWER(?) IN LOWER(message)) > 0)'
+      : 'AND (instr(lower(customer_name), lower(?)) > 0 OR instr(lower(customer_phone), lower(?)) > 0 OR instr(lower(message), lower(?)) > 0)'
     : '';
   const searchParams = search ? [search, search, search] : [];
   const count = await db.prepare(`

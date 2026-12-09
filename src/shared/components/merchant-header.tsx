@@ -3,15 +3,17 @@ import { SymbolView } from 'expo-symbols';
 import { router } from '@/shared/utils/navigation';
 
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
+import { GuideHeaderButton } from '@/shared/components/guide-header-button';
 import { DS, QrColors } from '@/shared/constants/theme';
 
 type Props = {
   title: string;
   showBack?: boolean;
+  showGuideButton?: boolean;
   rightAction?: React.ReactNode;
 };
 
-export function MerchantHeader({ title, showBack = false, rightAction }: Props) {
+export function MerchantHeader({ title, showBack = false, showGuideButton = true, rightAction }: Props) {
   return (
     <View style={styles.header}>
       <View style={styles.left}>
@@ -31,8 +33,8 @@ export function MerchantHeader({ title, showBack = false, rightAction }: Props) 
       </View>
 
       <View style={styles.right}>
-        {rightAction ?? (
-          <View style={styles.headerRightActions}>
+        <View style={styles.headerRightActions}>
+          {rightAction ? rightAction : (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Scan QR code"
@@ -44,6 +46,9 @@ export function MerchantHeader({ title, showBack = false, rightAction }: Props) 
                 tintColor="#162D4A"
               />
             </Pressable>
+          )}
+          {showGuideButton ? <GuideHeaderButton screenTitle={title} /> : null}
+          {!rightAction ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Profile and settings"
@@ -51,8 +56,8 @@ export function MerchantHeader({ title, showBack = false, rightAction }: Props) 
               style={({ pressed }) => [styles.profileCircle, pressed && styles.pressed]}>
               <SymbolView name={({ ios: 'person.fill', android: 'person', web: 'person' } as any)} size={18} tintColor="#FFFFFF" />
             </Pressable>
-          </View>
-        )}
+          ) : null}
+        </View>
       </View>
     </View>
   );

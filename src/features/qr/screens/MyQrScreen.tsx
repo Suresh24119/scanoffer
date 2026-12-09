@@ -35,6 +35,7 @@ export default function MyQrScreen() {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [checkingEligibility, setCheckingEligibility] = useState(false);
+  const [eligibilityError, setEligibilityError] = useState('');
   const [upgradeModal, setUpgradeModal] = useState<{
     visible: boolean;
     planName: string;
@@ -112,10 +113,15 @@ export default function MyQrScreen() {
 
   const handleCreateQrPress = async () => {
     if (checkingEligibility) return;
+    setEligibilityError('');
     setCheckingEligibility(true);
     try {
       const res = await checkQrEligibility();
       const eligibility = res.data;
+      if (!eligibility) {
+        setEligibilityError('Could not check QR availability. Please try again.');
+        return;
+      }
       if (!eligibility.allowed) {
         setUpgradeModal({
           visible: true,
@@ -127,9 +133,9 @@ export default function MyQrScreen() {
         return;
       }
       router.push('/create-qr');
-    } catch (error: any) {
-      if (error?.response?.status === 401) return;
-      router.push('/create-qr');
+    } catch (error) {
+      if ((error as any)?.response?.status === 401) return;
+      setEligibilityError(extractErrorMessage(error, 'Could not check QR availability. Please try again.'));
     } finally {
       setCheckingEligibility(false);
     }
@@ -150,6 +156,33 @@ export default function MyQrScreen() {
       isToggling={isToggling && toggleVariables?.id === item.id}
     />
   ), [handleToggleStatus, isToggling, toggleVariables?.id]);
+
+  if (hasToken !== true) {
+    return (
+      <View style={[styles.page, styles.centered]}>
+        <ActivityIndicator size="large" color={QrColors.green} />
+        <Text style={styles.loadingText}>Checking your session...</Text>
+      </View>
+    );
+  }
+
+  if (error && !data) {
+    return (
+      <View style={styles.page}>
+        <View style={[styles.headerContainer, { paddingTop: Math.max(insets.top, 14) }]}>
+          <MerchantHeader title="My QR Codes" />
+        </View>
+        <View style={[styles.centered, { paddingHorizontal: 24 }]}>
+          <Text style={styles.emptyTitle}>QR codes unavailable</Text>
+          <Text style={styles.emptySubtitle}>{extractErrorMessage(error, 'Could not load your QR codes.')}</Text>
+          <Pressable accessibilityRole="button" onPress={() => { void refetch(); }} style={styles.emptyActionBtn}>
+            <Text style={styles.emptyActionText}>Try again</Text>
+          </Pressable>
+        </View>
+        <MerchantBottomBar activeTab="my-qr" />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.page}>
@@ -250,6 +283,15 @@ export default function MyQrScreen() {
           contentContainerStyle={[styles.listContent, { paddingBottom: 110 + insets.bottom }]}
           ListHeaderComponent={
             <View style={styles.headerCards}>
+              {eligibilityError ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Retry QR availability check. ${eligibilityError}`}
+                  onPress={() => { void handleCreateQrPress(); }}
+                  style={styles.errorBanner}>
+                  <Text style={styles.errorText}>{eligibilityError} Tap to retry.</Text>
+                </Pressable>
+              ) : null}
               <View style={styles.usageCard}>
                 <View style={styles.usageTop}>
                   <View>
@@ -266,6 +308,8 @@ export default function MyQrScreen() {
 
                   <Pressable
                     accessibilityRole="button"
+                    disabled={checkingEligibility}
+                    accessibilityState={{ disabled: checkingEligibility, busy: checkingEligibility }}
                     onPress={() => {
                       if (qrRemaining > 0) {
                         void handleCreateQrPress();
@@ -337,6 +381,7 @@ export default function MyQrScreen() {
               {!search && filter !== 'archived' ? (
                 <Pressable
                   accessibilityRole="button"
+                  disabled={checkingEligibility}
                   onPress={() => { void handleCreateQrPress(); }}
                   style={styles.emptyActionBtn}>
                   <Text style={styles.emptyActionText}>+ Create New QR</Text>

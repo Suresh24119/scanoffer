@@ -1475,6 +1475,37 @@ await db.exec(`
     ON products(business_id, idempotency_key) WHERE idempotency_key <> '';
 `);
 
+const caseInsensitiveIndexes = [
+  {
+    name: 'idx_products_business_sku_ci',
+    duplicates: "SELECT 1 FROM products WHERE sku <> '' AND is_archived = 0 GROUP BY business_id, LOWER(sku) HAVING COUNT(*) > 1 LIMIT 1",
+    create: "CREATE UNIQUE INDEX IF NOT EXISTS idx_products_business_sku_ci ON products(business_id, LOWER(sku)) WHERE sku <> '' AND is_archived = 0",
+  },
+  {
+    name: 'idx_products_business_barcode_ci',
+    duplicates: "SELECT 1 FROM products WHERE barcode <> '' AND is_archived = 0 GROUP BY business_id, LOWER(barcode) HAVING COUNT(*) > 1 LIMIT 1",
+    create: "CREATE UNIQUE INDEX IF NOT EXISTS idx_products_business_barcode_ci ON products(business_id, LOWER(barcode)) WHERE barcode <> '' AND is_archived = 0",
+  },
+  {
+    name: 'idx_product_categories_business_name_ci',
+    duplicates: 'SELECT 1 FROM product_categories GROUP BY business_id, LOWER(name) HAVING COUNT(*) > 1 LIMIT 1',
+    create: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_product_categories_business_name_ci ON product_categories(business_id, LOWER(name))',
+  },
+  {
+    name: 'idx_product_variants_product_sku_ci',
+    duplicates: 'SELECT 1 FROM product_variants GROUP BY product_id, LOWER(sku) HAVING COUNT(*) > 1 LIMIT 1',
+    create: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_product_variants_product_sku_ci ON product_variants(product_id, LOWER(sku))',
+  },
+];
+
+for (const index of caseInsensitiveIndexes) {
+  if (db.isPostgres && await db.prepare(index.duplicates).get()) {
+    Logger.warn(`[database] skipped ${index.name}; existing case-insensitive duplicates need cleanup`);
+    continue;
+  }
+  await db.exec(index.create);
+}
+
 const productMigration = await db.prepare('SELECT id FROM schema_migrations WHERE id = ?').get('product_catalogue_v1');
 if (!productMigration) {
   await db.exec(`
@@ -1495,7 +1526,7 @@ if (!productMigration) {
   `).all();
   for (const category of legacyCategories) {
     const name = String(category.category || 'General').slice(0, 150);
-    const existing = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND name = ? COLLATE NOCASE').get(category.business_id, name);
+    const existing = await db.prepare('SELECT id FROM product_categories WHERE business_id = ? AND LOWER(name) = LOWER(?)').get(category.business_id, name);
     const categoryId = existing?.id || `legacy-${randomUUID()}`;
     if (!existing) {
       await db.prepare('INSERT INTO product_categories (id, business_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')

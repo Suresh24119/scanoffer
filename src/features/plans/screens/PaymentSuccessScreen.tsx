@@ -37,12 +37,24 @@ export default function PaymentSuccessScreen() {
 
   const paymentId = params.paymentId || '';
 
-  const { data: subRes, isLoading: loadingSub } = useQuery({
+  const {
+    data: subRes,
+    isLoading: loadingSub,
+    isError: subscriptionError,
+    isFetching: fetchingSub,
+    refetch: refetchSub,
+  } = useQuery({
     queryKey: ['subscription', 'current'],
     queryFn: getCurrentSubscription,
   });
 
-  const { data: payRes } = useQuery({
+  const {
+    data: payRes,
+    isLoading: loadingPayment,
+    isError: paymentError,
+    isFetching: fetchingPayment,
+    refetch: refetchPayment,
+  } = useQuery({
     queryKey: ['payments', 'detail', paymentId],
     queryFn: () => getPaymentDetails(paymentId),
     enabled: Boolean(paymentId),
@@ -57,18 +69,22 @@ export default function PaymentSuccessScreen() {
     }
   }, [sub]);
 
-  const planName = sub?.plan_name || 'Starter';
+  const planName = sub?.plan_name || 'Subscription';
   const billingCycle = (sub?.billing_cycle || params.cadence || 'monthly').replace(/^[a-z]/, (c: string) =>
     c.toUpperCase(),
   );
-  const qrLimit = sub?.usage?.qr_limit ?? 5;
-  const qrUsed = sub?.usage?.qr_used ?? 0;
-  const qrRemaining = sub?.usage?.qr_remaining ?? Math.max(0, qrLimit - qrUsed);
-  const usagePct = qrLimit > 0 ? Math.min(100, Math.round((qrUsed / qrLimit) * 100)) : 0;
+  const qrLimit = sub?.usage?.qr_limit;
+  const qrUsed = sub?.usage?.qr_used;
+  const qrRemaining = sub?.usage?.qr_remaining;
+  const usagePct = qrLimit && qrLimit > 0 && qrUsed != null
+    ? Math.min(100, Math.round((qrUsed / qrLimit) * 100))
+    : 0;
 
-  const amountRupees = payment?.amount_paise
+  const amountRupees = payment?.amount_paise != null
     ? (payment.amount_paise / 100).toFixed(2)
-    : Number(params.price || 99).toFixed(2);
+    : params.price && Number.isFinite(Number(params.price))
+    ? Number(params.price).toFixed(2)
+    : null;
 
   const validUntil = sub?.expires_at
     ? new Date(sub.expires_at).toLocaleDateString('en-IN', {
@@ -76,7 +92,7 @@ export default function PaymentSuccessScreen() {
         month: 'short',
         year: 'numeric',
       })
-    : 'Active';
+    : '—';
 
   const handleCreateQrNow = async () => {
     if (checkingQr) return;
@@ -103,13 +119,7 @@ export default function PaymentSuccessScreen() {
       <AppHeader title="Subscription Activated" />
 
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 40 + insets.bottom }]}>
-        {loadingSub && !sub ? (
-          <View style={styles.loadingCard}>
-            <ActivityIndicator size="large" color={DS.navy} />
-            <Text style={styles.loadingText}>Confirming your active subscription...</Text>
-          </View>
-        ) : (
-          <>
+        <>
             {/* Celebration Hero Card */}
             <Animated.View
               entering={reduceMotion ? undefined : ZoomIn.duration(300)}
@@ -126,9 +136,9 @@ export default function PaymentSuccessScreen() {
                 Congratulations! Your subscription has been activated.
               </Text>
 
-              <Text style={styles.amountText}>â‚¹{amountRupees}</Text>
+              {amountRupees ? <Text style={styles.amountText}>₹{amountRupees}</Text> : null}
               <View style={styles.verifiedPill}>
-                <Text style={styles.verifiedPillText}>âœ“ Payment Verified</Text>
+                <Text style={styles.verifiedPillText}>✓ Payment Verified</Text>
               </View>
             </Animated.View>
 
@@ -136,33 +146,48 @@ export default function PaymentSuccessScreen() {
             <Animated.View
               entering={reduceMotion ? undefined : FadeInUp.delay(80).duration(260)}
               style={styles.planCard}>
-              <View style={styles.planTopRow}>
-                <View>
-                  <Text style={styles.planName}>{planName} Plan</Text>
-                  <Text style={styles.planCycle}>{billingCycle} Subscription</Text>
+              {loadingSub && !sub ? (
+                <View style={styles.loadingCard}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.loadingText}>Loading activated plan details…</Text>
                 </View>
-                <View style={styles.activeBadge}>
-                  <Text style={styles.activeBadgeText}>Active</Text>
+              ) : subscriptionError || !sub ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.planName}>Plan details unavailable</Text>
+                  <Text style={styles.planCycle}>The payment was confirmed, but plan and QR usage could not be loaded.</Text>
+                  <AppButton label={fetchingSub ? 'Retrying…' : 'Retry plan details'} disabled={fetchingSub} onPress={() => { void refetchSub(); }} />
                 </View>
-              </View>
+              ) : (
+                <>
+                  <View style={styles.planTopRow}>
+                    <View>
+                      <Text style={styles.planName}>{planName} Plan</Text>
+                      <Text style={styles.planCycle}>{billingCycle} Subscription</Text>
+                    </View>
+                    <View style={styles.activeBadge}>
+                      <Text style={styles.activeBadgeText}>{sub.status || 'Active'}</Text>
+                    </View>
+                  </View>
 
-              <View style={styles.limitRow}>
-                <View style={styles.limitBox}>
-                  <Text style={styles.limitLabel}>New QR Limit</Text>
-                  <Text style={styles.limitValue}>{qrLimit}</Text>
-                </View>
-                <View style={styles.limitBox}>
-                  <Text style={styles.limitLabel}>QR Remaining</Text>
-                  <Text style={[styles.limitValue, { color: '#059669' }]}>{qrRemaining}</Text>
-                </View>
-              </View>
+                  <View style={styles.limitRow}>
+                    <View style={styles.limitBox}>
+                      <Text style={styles.limitLabel}>New QR Limit</Text>
+                      <Text style={styles.limitValue}>{qrLimit ?? '—'}</Text>
+                    </View>
+                    <View style={styles.limitBox}>
+                      <Text style={styles.limitLabel}>QR Remaining</Text>
+                      <Text style={[styles.limitValue, { color: '#059669' }]}>{qrRemaining ?? '—'}</Text>
+                    </View>
+                  </View>
 
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${usagePct}%` }]} />
-              </View>
-              <Text style={styles.usageCaption}>
-                {qrUsed} QR used â€¢ {qrRemaining} QR remaining
-              </Text>
+                  <View style={styles.progressTrack}>
+                    <View style={[styles.progressFill, { width: `${usagePct}%` }]} />
+                  </View>
+                  <Text style={styles.usageCaption}>
+                    {qrUsed ?? '—'} QR used • {qrRemaining ?? '—'} QR remaining
+                  </Text>
+                </>
+              )}
             </Animated.View>
 
             {/* Payment Receipt Details */}
@@ -170,32 +195,42 @@ export default function PaymentSuccessScreen() {
               entering={reduceMotion ? undefined : FadeInUp.delay(140).duration(260)}
               style={styles.receiptCard}>
               <Text style={styles.receiptTitle}>Payment Details</Text>
-
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptLabel}>Transaction ID</Text>
-                <Text style={styles.receiptValue}>{payment?.provider_payment_id || paymentId || 'Verified'}</Text>
-              </View>
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptLabel}>Payment Amount</Text>
-                <Text style={styles.receiptValue}>â‚¹{amountRupees}</Text>
-              </View>
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptLabel}>Billing Cycle</Text>
-                <Text style={styles.receiptValue}>{billingCycle}</Text>
-              </View>
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptLabel}>Payment Status</Text>
-                <Text style={[styles.receiptValue, { color: '#059669' }]}>Verified</Text>
-              </View>
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptLabel}>Valid Until</Text>
-                <Text style={styles.receiptValue}>{validUntil}</Text>
-              </View>
+              {loadingPayment ? (
+                <ActivityIndicator size="small" color={DS.navy} />
+              ) : paymentError || !payment ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.loadingText}>Receipt details are unavailable right now.</Text>
+                  {paymentId ? <AppButton label={fetchingPayment ? 'Retrying…' : 'Retry receipt'} disabled={fetchingPayment} onPress={() => { void refetchPayment(); }} /> : null}
+                </View>
+              ) : (
+                <>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLabel}>Transaction ID</Text>
+                    <Text style={styles.receiptValue}>{payment.provider_payment_id || payment.id || '—'}</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLabel}>Payment Amount</Text>
+                    <Text style={styles.receiptValue}>₹{amountRupees ?? '—'}</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLabel}>Billing Cycle</Text>
+                    <Text style={styles.receiptValue}>{billingCycle}</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLabel}>Payment Status</Text>
+                    <Text style={[styles.receiptValue, { color: payment.status === 'paid' ? '#059669' : '#64748B' }]}>{String(payment.status || '—').toUpperCase()}</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLabel}>Valid Until</Text>
+                    <Text style={styles.receiptValue}>{validUntil}</Text>
+                  </View>
+                </>
+              )}
             </Animated.View>
 
             {/* Primary & Secondary Actions */}
             <AppButton
-              label={checkingQr ? 'Checking Permission...' : 'Create QR Code Now â†’'}
+              label={checkingQr ? 'Checking Permission...' : 'Create QR Code Now →'}
               disabled={checkingQr}
               onPress={handleCreateQrNow}
               containerStyle={styles.primaryBtn}
@@ -212,8 +247,7 @@ export default function PaymentSuccessScreen() {
               style={styles.linkBtn}>
               <Text style={styles.linkBtnText}>Back to Dashboard</Text>
             </Pressable>
-          </>
-        )}
+        </>
       </ScrollView>
     </View>
   );
