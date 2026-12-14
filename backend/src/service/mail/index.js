@@ -3,12 +3,16 @@ import env from '../../config/env.js';
 import Logger from '../logger/index.js';
 
 let transporter = null;
+const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
 
 if (env.smtpHost && env.smtpUser && env.smtpPass) {
   transporter = nodemailer.createTransport({
     host: env.smtpHost,
     port: env.smtpPort,
     secure: env.smtpSecure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: {
       user: env.smtpUser,
       pass: env.smtpPass,
@@ -17,7 +21,7 @@ if (env.smtpHost && env.smtpUser && env.smtpPass) {
 }
 
 export function isEmailConfigured() {
-  return Boolean(transporter);
+  return Boolean(transporter || resendApiKey);
 }
 
 function escapeHtml(value = '') {
@@ -30,6 +34,27 @@ function escapeHtml(value = '') {
 }
 
 export async function sendEmail({ to, subject, text, html }) {
+  if (resendApiKey) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.fromEmail,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        text,
+        html,
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`Resend HTTP ${response.status}`);
+    }
+    return { success: true };
+  }
+
   if (!transporter) {
     throw new Error('Email service is not configured on this server.');
   }
@@ -44,7 +69,7 @@ export async function sendEmail({ to, subject, text, html }) {
 }
 
 export async function sendOtpEmail(email, code, type = 'verification', userName = '') {
-  if (!transporter) {
+  if (!isEmailConfigured()) {
     throw new Error('Email verification is not configured on this server.');
   }
 
@@ -131,8 +156,9 @@ export async function sendOtpEmail(email, code, type = 'verification', userName 
       html: htmlContent,
     });
     Logger.info('[SMTP] Verification email delivered.');
-  } catch {
-    Logger.error('[SMTP] Verification email could not be delivered.');
+  } catch (err) {
+    const codeTag = err?.code || err?.responseCode || err?.message || 'UNKNOWN';
+    Logger.error(`[SMTP] Verification email could not be delivered (${String(codeTag).slice(0, 60)}).`);
     throw new Error('Verification email could not be delivered. Please try again.');
   }
 

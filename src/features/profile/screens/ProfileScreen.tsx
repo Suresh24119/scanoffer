@@ -42,6 +42,7 @@ import { checkForOtaUpdate } from '@/services/updates/otaUpdate';
 import { AppButton } from '@/shared/components/app-button';
 import { MerchantBottomBar } from '@/shared/components/merchant-bottom-bar';
 import { MerchantHeader } from '@/shared/components/merchant-header';
+import { ENV } from '@/shared/constants/env';
 import { QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
 import { extractErrorMessage } from '@/shared/utils/normalize';
@@ -423,7 +424,7 @@ export default function ProfileScreen() {
               iconBg="#ECFCCB"
               iconColor="#365314"
               onPress={() => {
-                const apiBase = String(process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api').replace(/\/api(\/v1)?\/?$/, '');
+                const apiBase = ENV.API_BASE_URL.replace(/\/api(\/v1)?\/?$/, '');
                 void Linking.openURL(`${apiBase}/privacy-policy`);
               }}
             />

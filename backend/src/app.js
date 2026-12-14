@@ -11,6 +11,7 @@ import publicQrRoutes from './routes/publicQr.route.js';
 import uploadRoutes from './routes/upload.route.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 const allowedOrigins = (env.corsOrigin || '')
   .split(',')

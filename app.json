@@ -38,7 +38,7 @@
       ]
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -78,8 +78,7 @@
       ]
     ],
     "experiments": {
-      "reactCompiler": true,
-      "typedRoutes": true
+      "reactCompiler": true
     },
     "extra": {
       "eas": {

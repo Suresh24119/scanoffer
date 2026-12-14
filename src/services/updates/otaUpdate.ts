@@ -73,11 +73,45 @@ export async function checkForOtaUpdate(options: { silent?: boolean } = {}): Pro
   }
 }
 
+const SPLASH_UPDATE_TIMEOUT_MS = 3000;
+
 /**
- * Automatically checks for OTA updates once when the app mounts in production builds.
+ * Automatically checks for OTA updates once when the app mounts in native release builds.
+ * If a new bundle downloads within the 3s splash window, reloads seamlessly;
+ * otherwise lets the app open normally and applies the downloaded update on next launch.
  */
 export function useAutoOtaCheck() {
   useEffect(() => {
-    void checkForOtaUpdate({ silent: true });
+    if (Platform.OS === 'web' || __DEV__ || !Updates.isEnabled) {
+      return;
+    }
+
+    let splashActive = true;
+    const timer = setTimeout(() => {
+      splashActive = false;
+    }, SPLASH_UPDATE_TIMEOUT_MS);
+
+    void (async () => {
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (!update.isAvailable) return;
+
+        const fetchResult = await Updates.fetchUpdateAsync();
+        if (fetchResult.isNew && splashActive) {
+          clearTimeout(timer);
+          await Updates.reloadAsync();
+        }
+      } catch {
+        // Error-safe: offline or update server error never blocks app launch
+      } finally {
+        clearTimeout(timer);
+        splashActive = false;
+      }
+    })();
+
+    return () => {
+      splashActive = false;
+      clearTimeout(timer);
+    };
   }, []);
 }

@@ -22,6 +22,12 @@ import { SignupReviewCard } from '@/features/auth/components/SignupReviewCard';
 import { useRequestSignup } from '@/features/auth/hooks/useAuth';
 import { AppButton } from '@/shared/components/app-button';
 import { AppHeader } from '@/shared/components/app-header';
+import {
+  combinePhoneWithCountryCode,
+  CountryCodeOption,
+  CountryPhoneInput,
+  DEFAULT_COUNTRY,
+} from '@/shared/components/CountryCodePicker';
 import { FormField } from '@/shared/components/form-field';
 import { DS, QrColors } from '@/shared/constants/theme';
 import { router } from '@/shared/utils/navigation';
@@ -45,6 +51,7 @@ export default function SignupScreen() {
 
   // Step 1: Personal Details
   const [name, setName] = useState('');
+  const [country, setCountry] = useState<CountryCodeOption>(DEFAULT_COUNTRY);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -65,7 +72,7 @@ export default function SignupScreen() {
   const validateStep1 = (): boolean => {
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
-    const cleanPhone = phone.trim();
+    const cleanPhone = combinePhoneWithCountryCode(country.dialCode, phone);
 
     if (!cleanName || cleanName.length < 2) {
       setErrorNotice('Please enter your full name (at least 2 characters).');
@@ -76,7 +83,7 @@ export default function SignupScreen() {
       return false;
     }
     if (!isValidInternationalPhone(cleanPhone)) {
-      setErrorNotice('Enter a valid phone number with country code, such as +91 98765 43210.');
+      setErrorNotice(`Enter a valid phone number for ${country.name} (${country.dialCode}).`);
       return false;
     }
     if (password.length < 8) {
@@ -154,7 +161,7 @@ export default function SignupScreen() {
       setErrorNotice('');
       await signupRequestMutation.mutateAsync({
         fullName: name.trim(),
-        phone: phone.trim(),
+        phone: combinePhoneWithCountryCode(country.dialCode, phone),
         email: cleanEmail,
         password,
         businessName: business.trim(),
@@ -256,15 +263,19 @@ export default function SignupScreen() {
               }}
             />
 
-            <FormField
+            <CountryPhoneInput
               label="Mobile number *"
+              country={country}
+              onSelectCountry={(c) => {
+                setCountry(c);
+                setErrorNotice('');
+              }}
               value={phone}
               onChangeText={(t) => {
                 setPhone(t);
                 setErrorNotice('');
               }}
-              placeholder="+91 98765 43210"
-              inputProps={{ keyboardType: 'phone-pad' }}
+              placeholder="98765 43210"
             />
 
             <FormField

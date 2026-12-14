@@ -15,6 +15,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LoginFormCard } from '@/features/auth/components/LoginFormCard';
 import { useLoginWithCredentials, useSendOtp } from '@/features/auth/hooks/useAuth';
 import { saveSessionToken } from '@/services/auth/session';
+import {
+  combinePhoneWithCountryCode,
+  CountryCodeOption,
+  DEFAULT_COUNTRY,
+} from '@/shared/components/CountryCodePicker';
 import { ScanOfferLogo } from '@/shared/components/scanoffer-logo';
 import { ENV } from '@/shared/constants/env';
 import { QrColors } from '@/shared/constants/theme';
@@ -24,6 +29,7 @@ import { extractErrorMessage, isValidInternationalPhone } from '@/shared/utils/n
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const [emailOrPhone, setEmailOrPhone] = useState('');
+  const [country, setCountry] = useState<CountryCodeOption>(DEFAULT_COUNTRY);
   const [password, setPassword] = useState('');
   const [usePassword, setUsePassword] = useState(true);
   const notice = '';
@@ -54,13 +60,15 @@ export default function LoginScreen() {
         return;
       }
       const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
-      if (!isEmail && !isValidInternationalPhone(raw)) {
-        setErrorNotice('Enter a valid email or phone number with its country code, such as +91 98765 43210.');
+      const isPhoneInput = !isEmail && !raw.includes('@') && !/[a-zA-Z]/.test(raw);
+      const identifier = isPhoneInput ? combinePhoneWithCountryCode(country.dialCode, raw) : raw;
+      if (!isEmail && !isValidInternationalPhone(identifier)) {
+        setErrorNotice(`Enter a valid email or phone number for ${country.name} (${country.dialCode}).`);
         return;
       }
       try {
         setErrorNotice('');
-        const payload = await loginMutation.mutateAsync({ identifier: raw, password });
+        const payload = await loginMutation.mutateAsync({ identifier, password });
         await saveSessionToken(payload.token);
         router.replace('/home');
       } catch (err) {
@@ -112,6 +120,7 @@ export default function LoginScreen() {
 
         <LoginFormCard
           emailOrPhone={emailOrPhone}
+          country={country}
           password={password}
           usePassword={usePassword}
           loading={loading}
@@ -119,6 +128,10 @@ export default function LoginScreen() {
           notice={notice}
           onChangeEmailOrPhone={(text) => {
             setEmailOrPhone(text);
+            setErrorNotice('');
+          }}
+          onSelectCountry={(c) => {
+            setCountry(c);
             setErrorNotice('');
           }}
           onChangePassword={(text) => {
