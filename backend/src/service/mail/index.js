@@ -4,6 +4,7 @@ import Logger from '../logger/index.js';
 
 let transporter = null;
 const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
 
 if (env.smtpHost && env.smtpUser && env.smtpPass) {
   transporter = nodemailer.createTransport({
@@ -21,7 +22,7 @@ if (env.smtpHost && env.smtpUser && env.smtpPass) {
 }
 
 export function isEmailConfigured() {
-  return Boolean(transporter || resendApiKey);
+  return Boolean(transporter || resendApiKey || brevoApiKey);
 }
 
 function escapeHtml(value = '') {
@@ -34,6 +35,35 @@ function escapeHtml(value = '') {
 }
 
 export async function sendEmail({ to, subject, text, html }) {
+  if (brevoApiKey) {
+    const fromMatch = String(env.fromEmail || '').match(/^(.*?)<([^>]+)>$/);
+    const sender = fromMatch
+      ? { name: fromMatch[1].trim().replace(/^"|"$/g, '') || 'ScanOffer', email: fromMatch[2].trim() }
+      : { name: 'ScanOffer', email: String(env.fromEmail || env.smtpUser || '').trim() };
+    const toList = (Array.isArray(to) ? to : [to]).map((email) => ({ email }));
+
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoApiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: toList,
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`Brevo HTTP ${response.status} ${errText.slice(0, 80)}`);
+    }
+    return { success: true };
+  }
+
   if (resendApiKey) {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
