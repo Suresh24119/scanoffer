@@ -21,16 +21,27 @@ axiosInstance.interceptors.request.use(
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    const method = String(config.method || 'GET').toUpperCase();
+    const fullUrl = `${config.baseURL || ''}${config.url || ''}`;
+    console.log(`[API REQUEST] ${method} ${fullUrl}`, {
+      params: config.params ?? undefined,
+      hasBody: Boolean(config.data),
+    });
     return config;
   },
   (error) => Promise.reject(error),
 );
 
 axiosInstance.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    const method = String(response.config?.method || 'GET').toUpperCase();
+    console.log(`[API RESPONSE] ${method} ${response.config?.url || ''} -> ${response.status}`);
+    return response.data;
+  },
   async (error) => {
     const status = error?.response?.status;
     const requestUrl = String(error?.config?.url || '');
+    console.log(`[API ERROR] ${requestUrl} -> status=${status || 'NETWORK_ERR'} message=${error?.message || ''}`);
     const hasBearerToken = Boolean(
       error?.config?.headers?.Authorization || error?.config?.headers?.authorization,
     );

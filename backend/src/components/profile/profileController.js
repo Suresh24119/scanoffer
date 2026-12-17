@@ -22,7 +22,7 @@ function verifyPinHash(pin, stored) {
 
 export const getMerchantProfile = async (req, res, _next, db) => {
   const user = await db.prepare(`
-    SELECT id, name, full_name AS fullName, email, phone, profile_image_url AS profileImageUrl,
+    SELECT id, full_name AS fullName, email, phone, profile_image_url AS profileImageUrl,
            active_business_id AS activeBusinessId
     FROM users WHERE id = ?
   `).get(req.userId);
@@ -39,7 +39,7 @@ export const getMerchantProfile = async (req, res, _next, db) => {
     success: true,
     data: {
       id: user.id,
-      full_name: user.fullName || user.name || 'Merchant Owner',
+      full_name: user.fullName || 'Merchant Owner',
       email: user.email,
       mobile_number: user.phone,
       profile_image_url: user.profileImageUrl || null,
@@ -64,8 +64,8 @@ export const updateMerchantProfile = async (req, res, _next, db) => {
   if (!fullName) {
     return res.status(400).json({ success: false, error: 'Full name is required.' });
   }
-  await db.prepare('UPDATE users SET name = ?, full_name = ?, profile_image_url = COALESCE(NULLIF(?, \'\'), profile_image_url) WHERE id = ?')
-    .run(fullName, fullName, imageUrl, req.userId);
+  await db.prepare('UPDATE users SET full_name = ?, profile_image_url = COALESCE(NULLIF(?, \'\'), profile_image_url) WHERE id = ?')
+    .run(fullName, imageUrl, req.userId);
 
   return res.json({ success: true, message: 'Profile updated successfully' });
 };

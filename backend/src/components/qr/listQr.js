@@ -2,7 +2,15 @@ import { checkQrEligibility } from '../../service/subscription/index.js';
 
 export const controller = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id FROM business_profiles WHERE user_id = ?').get(req.userId);
-  if (!business) return res.status(404).json({ error: 'Business profile not found.' });
+  const subscription = await checkQrEligibility(db, req.userId);
+
+  if (!business) {
+    return res.json({
+      qrCodes: [],
+      summary: { total: 0, active: 0, paused: 0, archived: 0, totalScans: 0 },
+      subscription,
+    });
+  }
 
   const requestedStatus = ['active', 'paused', 'archived'].includes(String(req.query?.status || '').toLowerCase())
     ? String(req.query.status).toLowerCase()
@@ -46,8 +54,6 @@ export const controller = async (req, res, _next, db) => {
       JOIN qr_codes q ON q.id = s.qr_code_id WHERE q.business_id = ?
     `).get(business.id))?.total || 0),
   };
-
-  const subscription = await checkQrEligibility(db, req.userId);
 
   return res.json({
     qrCodes,

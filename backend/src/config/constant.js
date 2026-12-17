@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const backendRoot = resolve(__dirname, '..', '..');
-const uploadsDir = join(backendRoot, 'uploads');
+const uploadsDir = process.env.VERCEL ? '/tmp/uploads' : join(backendRoot, 'uploads');
 
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });

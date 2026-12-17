@@ -21,11 +21,53 @@ function getAnalyticsPermissions(planId) {
 
 export const getOverview = async (req, res, _next, db) => {
   const business = await db.prepare('SELECT id, business_name AS businessName FROM business_profiles WHERE user_id = ?').get(req.userId);
-  if (!business) return res.status(404).json({ error: 'Business profile not found.' });
-
   const eligibility = await checkQrEligibility(db, req.userId).catch(() => ({ plan_id: 'free' }));
   const permissions = getAnalyticsPermissions(eligibility?.plan_id || 'free');
   const { key: periodKey, days } = resolveDaysWindow(req.query?.period);
+
+  if (!business) {
+    return res.json({
+      success: true,
+      data: {
+        business_id: null,
+        business_name: 'My Business',
+        period: periodKey,
+        totalScans: 0,
+        total_scans: 0,
+        todayScans: 0,
+        unique_visitors_estimate: 0,
+        total_link_clicks: 0,
+        clicks_per_visit: 0,
+        totalQrCodes: 0,
+        activeQrCodes: 0,
+        activeOffers: 0,
+        offer_interactions: 0,
+        coupon_claims: 0,
+        coupon_redemptions: 0,
+        comparison: {
+          previous_period_scans: 0,
+          scan_growth_percentage: 0,
+        },
+        dailyScans: [],
+        device_breakdown: { mobile: 0, desktop: 0, tablet: 0 },
+        engagement: {
+          whatsapp_clicks: 0,
+          website_clicks: 0,
+          pdf_downloads: 0,
+          offer_clicks: 0,
+        },
+        conversion_funnel: {
+          visits: 0,
+          page_views: 0,
+          offer_interactions: 0,
+          coupon_claims: 0,
+          redemptions: 0,
+        },
+        top_qr_codes: [],
+        permissions,
+      },
+    });
+  }
   const effectiveDays = Math.min(days, permissions.history_days);
   const qrId = req.query?.qr_id ? String(req.query.qr_id).trim() : '';
 

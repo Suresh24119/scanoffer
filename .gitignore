@@ -52,3 +52,6 @@ example
 .agents/
 .claude/
 .cursor/
+
+.vercel
+.env*
